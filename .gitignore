@@ -1,0 +1,13 @@
+# weights: linked from the weights package (scripts/link_weights.sh)
+assets/models
+assets/vision
+third_party/tram/data/
+# runtime
+logs/
+cache/
+__pycache__/
+*.egg-info/
+*.pyc
+.pytest_cache/
+*.engine
+*.onnx
