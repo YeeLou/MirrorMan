@@ -1,7 +1,6 @@
 """G1 velocity-command walking policy from the PHP gait experiments (TienKung-Lab DWAQ), exported by
-the training repository. Default weights: D2 model_20997 (php_walk_d2: C fine-tuned with upper-body /
-waist smoothness rewards); before: group C model_19998 (php_walk_c, B rewards + staged yaw curriculum). Same network and
-observation for both.
+the training repository. Weights: D2 model_20997 (php_walk_d2: group C, i.e. B rewards + staged yaw curriculum,
+fine-tuned with upper-body / waist smoothness rewards).
 
 Observation (training env legged_lab/envs/g1/g1_dwaq_env.py, all scales 1.0, IsaacLab joint order), 100 per frame:
     base angular velocity (pelvis frame, 3), projected gravity (3), command (vx, vy, yaw rate; 3),

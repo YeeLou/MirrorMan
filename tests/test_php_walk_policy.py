@@ -1,8 +1,7 @@
-"""Checks of PhpWalkPolicy (G1 PHP walking policy, TienKung-Lab DWAQ; default D2 model_20997, former C model_19998)
-against its training environment's definitions (legged_lab/envs/g1/g1_dwaq_env.py, tasks
-g1_dwaq_yaw_v2_php_d2_upper_stable / g1_dwaq_yaw_v2_php_c_staged_yaw):
+"""Checks of PhpWalkPolicy (G1 PHP walking policy, TienKung-Lab DWAQ, D2 model_20997) against its training
+environment's definitions (legged_lab/envs/g1/g1_dwaq_env.py, task g1_dwaq_yaw_v2_php_d2_upper_stable):
 
-  * the default config uses the D2 weights, which share layout, gains and scales with C; the TorchScript export equals
+  * the config uses the D2 weights; the TorchScript export equals
     the checkpoint's ActorCritic_DWAQ forward (encoder means), when PHP_WALK_CKPT points at the (unreleased) D2
     training checkpoint;
   * observation layout: [ang vel, projected gravity, command, q - q0, qd, last raw action, sin(2 pi phase_L, R),
@@ -45,9 +44,6 @@ def make():
 
 def test_default_is_d2():
     assert G1PhpWalkPolicyCfg().policy_name == "php_walk_d2" and META["source"]["iteration"] == 20997
-    c = json.loads((ASSETS_DIR / "models/g1/php_walk/php_walk_c.json").read_text())
-    for k in ("joint_names", "default_joint_pos", "stiffness", "damping", "effort_limit", "action_scale", "gait_phase"):
-        assert c[k] == META[k], k  # C and D2 share layout, gains and scales: switching weights changes nothing else
 
 
 @pytest.mark.skipif(not CKPT.exists(), reason="training checkpoint not on this machine (PHP_WALK_CKPT)")

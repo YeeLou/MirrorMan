@@ -88,7 +88,7 @@ class PhpWalkPolicyCfg(PolicyCfg):
     ``assets/models/<robot>/php_walk/<policy_name>.pt`` (TorchScript) + ``.json`` (layout, gains, source checkpoint)."""
 
     policy_type: str = "PhpWalkPolicy"
-    policy_name: str = "php_walk_d2"  # D2 model_20997 (before: php_walk_c, C model_19998)
+    policy_name: str = "php_walk_d2"  # D2 model_20997
 
     @property
     def policy_file(self) -> str:
