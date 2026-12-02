@@ -1,7 +1,8 @@
-"""G1 PHP walking policy (TienKung-Lab DWAQ group C, model_19998) for RoboJuDo: IsaacLab joint order, default pose,
-PD gains and effort limits of the training env (02_C/params/env.yaml; the same BeyondMimic G1 gains as the SuperMimic /
-RGB2SuperMimic policies, so switching between them changes no gains). Values: assets/models/g1/php_walk/php_walk_c.json
-(scripts/export_php_walk.py)."""
+"""G1 PHP walking policy (TienKung-Lab DWAQ) for RoboJuDo: IsaacLab joint order, default pose, PD gains and effort limits
+of the training env (params/env.yaml; the same BeyondMimic G1 gains as the SuperMimic / RGB2SuperMimic policies, so
+switching between them changes no gains). Default: D2 model_20997 (C fine-tuned with
+upper-body / waist smoothness rewards); G1PhpWalkCPolicyCfg = the former default C model_19998.
+Both exports share these values: assets/models/g1/php_walk/php_walk_{d2,c}.json (exported by the training repository)."""
 
 from robojudo.policy.policy_cfgs import PhpWalkPolicyCfg
 from robojudo.tools.tool_cfgs import DoFConfig
@@ -171,7 +172,13 @@ class G1PhpWalkDoF(DoFConfig):
 
 class G1PhpWalkPolicyCfg(PhpWalkPolicyCfg):
     robot: str = "g1"
-    policy_name: str = "php_walk_c"
+    policy_name: str = "php_walk_d2"  # D2 model_20997 (before: php_walk_c)
 
     obs_dof: DoFConfig = G1PhpWalkDoF()
     action_dof: DoFConfig = obs_dof
+
+
+class G1PhpWalkCPolicyCfg(G1PhpWalkPolicyCfg):
+    """The former PHP walking weights: group C, model_19998."""
+
+    policy_name: str = "php_walk_c"

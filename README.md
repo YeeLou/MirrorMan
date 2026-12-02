@@ -76,7 +76,7 @@ scripts/link_weights.sh /path/to/mirrorman-deploy      # checks the SHA256SUMS
 | `assets/models/g1/rgb2sm/rgb2sm_x_bpa1_check.npz`, `*_replay_*.npz` | recorded feature streams for the replay check |
 | `assets/models/g1/rgb2sm/camera_azure_kinect_1280x720.json` | default camera (Azure Kinect, 1280 x 720) |
 | `assets/models/g1/amo/{amo_jit,adapter_jit,adapter_norm_stats}.pt` | AMO locomotion ([OpenTeleVision/AMO](https://github.com/OpenTeleVision/AMO)) |
-| `assets/models/g1/php_walk/php_walk_c.{pt,json}` | PHP walking policy (backup) |
+| `assets/models/g1/php_walk/php_walk_d2.{pt,json}` | PHP walking policy (backup locomotion), D2 weights; `php_walk_c.{pt,json}` = the former C weights (`G1PhpWalkCPolicyCfg`) |
 | `assets/vision/vimo_checkpoint.pth.tar` | VIMO checkpoint of [TRAM](https://github.com/yufu-wang/tram) |
 | `assets/vision/yolo11s.pt` | [Ultralytics YOLO11s](https://github.com/ultralytics/ultralytics) (downloaded automatically if missing) |
 | `assets/vision/smpl/` | SMPL model files read by VIMO (`SMPL_NEUTRAL.pkl`, `smpl_mean_params.npz`, `J_regressor_*.npy`); register at [smpl.is.tue.mpg.de](https://smpl.is.tue.mpg.de) |

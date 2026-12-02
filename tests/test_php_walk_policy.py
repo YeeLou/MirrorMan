@@ -1,13 +1,15 @@
-"""Checks of PhpWalkPolicy (G1 PHP walking policy, TienKung-Lab DWAQ group C) against its training environment's
-definitions (legged_lab/envs/g1/g1_dwaq_env.py, task g1_dwaq_yaw_v2_php_c_staged_yaw):
+"""Checks of PhpWalkPolicy (G1 PHP walking policy, TienKung-Lab DWAQ; default D2 model_20997, former C model_19998)
+against its training environment's definitions (legged_lab/envs/g1/g1_dwaq_env.py, tasks
+g1_dwaq_yaw_v2_php_d2_upper_stable / g1_dwaq_yaw_v2_php_c_staged_yaw):
 
-  * the TorchScript export equals the checkpoint's ActorCritic_DWAQ forward (encoder means), when the delivery package
-    is on this machine;
+  * the default config uses the D2 weights, which share layout, gains and scales with C; the TorchScript export equals
+    the checkpoint's ActorCritic_DWAQ forward (encoder means), when PHP_WALK_CKPT points at the (unreleased) D2
+    training checkpoint;
   * observation layout: [ang vel, projected gravity, command, q - q0, qd, last raw action, sin(2 pi phase_L, R),
     cos(2 pi phase_L, R)], gait clock t = k * 0.02 s from k = 0, right leg offset 0.5; 5-frame history oldest first,
     filled with the first frame after a reset;
   * action = raw * per-joint scale, raw action fed back; command mapping of the sticks / keyboard;
-  * the switch configs use it as policy 0 and keep AMO as policy 8.
+  * the switch configs use AMO as policy 0 and PHP walking as policy 2 (backup).
 
     pytest tests/test_php_walk_policy.py
 """
@@ -27,7 +29,7 @@ from robojudo.config.g1.policy.g1_php_walk_policy_cfg import G1PhpWalkPolicyCfg
 from robojudo.policy.php_walk_policy import PhpWalkPolicy
 
 CKPT = Path(os.environ.get("PHP_WALK_CKPT", "/nonexistent"))  # training checkpoint (not released): export check only
-META = json.loads((ASSETS_DIR / "models/g1/php_walk/php_walk_c.json").read_text())
+META = json.loads((ASSETS_DIR / "models/g1/php_walk/php_walk_d2.json").read_text())
 
 
 def env_data(rng, n=29):
@@ -41,7 +43,14 @@ def make():
     return PhpWalkPolicy(cfg_policy=G1PhpWalkPolicyCfg(), device="cpu")
 
 
-@pytest.mark.skipif(not CKPT.exists(), reason="delivery package not on this machine")
+def test_default_is_d2():
+    assert G1PhpWalkPolicyCfg().policy_name == "php_walk_d2" and META["source"]["iteration"] == 20997
+    c = json.loads((ASSETS_DIR / "models/g1/php_walk/php_walk_c.json").read_text())
+    for k in ("joint_names", "default_joint_pos", "stiffness", "damping", "effort_limit", "action_scale", "gait_phase"):
+        assert c[k] == META[k], k  # C and D2 share layout, gains and scales: switching weights changes nothing else
+
+
+@pytest.mark.skipif(not CKPT.exists(), reason="training checkpoint not on this machine (PHP_WALK_CKPT)")
 def test_export_matches_checkpoint():
     assert hashlib.sha256(CKPT.read_bytes()).hexdigest() == META["source"]["sha256"]
     sd = {k: v.float() for k, v in torch.load(CKPT, map_location="cpu", weights_only=False)["model_state_dict"].items()}
@@ -53,7 +62,7 @@ def test_export_matches_checkpoint():
     for i in (0, 2, 4):
         y = elu(lin(y, f"actor.{i}"))
     ref = lin(y, "actor.6")
-    model = torch.jit.load(str(ASSETS_DIR / "models/g1/php_walk/php_walk_c.pt"))
+    model = torch.jit.load(str(ASSETS_DIR / "models/g1/php_walk/php_walk_d2.pt"))
     with torch.no_grad():
         assert float((model(x) - ref).abs().max()) < 1e-5
 
@@ -143,6 +152,7 @@ def test_switch_configs_default_walking():
 
 
 if __name__ == "__main__":
+    test_default_is_d2()
     test_export_matches_checkpoint()
     test_observation_layout_history_and_clock()
     test_commands()
