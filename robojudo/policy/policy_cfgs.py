@@ -107,22 +107,22 @@ class PhpWalkPolicyCfg(PolicyCfg):
     wz_range: list[float] = [-0.8, 0.8]
 
 
-class RGB2SuperMimicPolicyCfg(PolicyCfg):
-    """Video-driven SuperMimic policy (RGB2Supermimic real-time version): imitates a human in an RGB video, exported by
+class MirrmPolicyCfg(PolicyCfg):
+    """Video-driven SuperMimic policy (MirrorMan real-time version): imitates a human in an RGB video, exported by
     the MirrorMan training code's export script (TorchScript actor + metadata + vision json).
 
-    The model directory ``assets/models/<robot>/rgb2sm/`` holds ``<policy_name>.pt`` (TorchScript actor:
+    The model directory ``assets/models/<robot>/mirrm/`` holds ``<policy_name>.pt`` (TorchScript actor:
     [proprioception history | causal BR features u of the visual window | heading (cos, sin)] -> raw action),
     ``<policy_name>.json`` (joint order, default pose, PD gains, action scales, observation and video timing) and,
     for the vision process, ``<policy_name>_tcam.pt`` / ``<policy_name>_vision.json``.
     """
 
-    policy_type: str = "RGB2SuperMimicPolicy"
+    policy_type: str = "MirrmPolicy"
     policy_name: str
 
     @property
     def policy_file(self) -> str:
-        return (ASSETS_DIR / f"models/{self.robot}/rgb2sm/{self.policy_name}.pt").as_posix()
+        return (ASSETS_DIR / f"models/{self.robot}/mirrm/{self.policy_name}.pt").as_posix()
 
     @property
     def meta_file(self) -> str:
@@ -137,7 +137,7 @@ class RGB2SuperMimicPolicyCfg(PolicyCfg):
 
     # ======= VISUAL INPUT =======
     visual_source: str = "stream"
-    """"stream": u from the vision process (scripts/run_rgb2sm_vision.py) over TCP, timed by the wall clock (real robot,
+    """"stream": u from the vision process (scripts/run_mirrm_vision.py) over TCP, timed by the wall clock (real robot,
     real-time simulation). "replay": u from a file (``replay_file``), step-indexed (deterministic sim checks)."""
     vision_host: str = "127.0.0.1"
     vision_port: int = 29710
@@ -145,12 +145,12 @@ class RGB2SuperMimicPolicyCfg(PolicyCfg):
 
     replay_file: str = ""
     """npz with ``u`` (T, 1024) causal features from the first video frame on and ``br_yaw0`` (rad), e.g. the export's
-    ``<policy_name>_check.npz``. Relative paths are resolved under assets/models/<robot>/rgb2sm/."""
+    ``<policy_name>_check.npz``. Relative paths are resolved under assets/models/<robot>/mirrm/."""
 
     @property
     def replay_path(self) -> str:
         p = self.replay_file or f"{self.policy_name}_check.npz"
-        return p if p.startswith("/") else (ASSETS_DIR / f"models/{self.robot}/rgb2sm/{p}").as_posix()
+        return p if p.startswith("/") else (ASSETS_DIR / f"models/{self.robot}/mirrm/{p}").as_posix()
 
     delay_s: float = 0.26
     """Fixed imitation delay (stream): step k runs at t0 + delay_s + 0.02 k and imitates video time 0.02 k, where t0 is

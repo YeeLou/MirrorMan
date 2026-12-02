@@ -1,13 +1,13 @@
 """Vision process of MirrorMan: camera / video -> causal VIMO features (1556-d per frame), streamed over TCP.
 
 Runs on a CUDA machine (torch, ultralytics, einops, timm, yacs, smplx; TensorRT optional); the robot-side RoboJuDo process
-connects to it (RGB2SuperMimicPolicyCfg.vision_host / vision_port). All vision models are frozen:
+connects to it (MirrmPolicyCfg.vision_host / vision_port). All vision models are frozen:
     YOLO11s person box (every --yolo-every processed frames, box held in between)
     -> 256 x 256 crop on the half-resolution frame (BeyondRetarget's crop, as the training features)
     -> TRAM's VIMO: ViT-H backbone (TensorRT fp16 engine, built automatically on the first start; PyTorch fp16 without
        TensorRT) + temporal part on the window of the last 16 processed frames (CUDA graph)
     -> per frame [h6 1024 | motion hidden 384 | pose / shape condition 148] and BRplus' torso heading of the frame
-       (only the first one is used by the policy: first-frame heading alignment), see scripts/rgb2sm_bp_vision.py
+       (only the first one is used by the policy: first-frame heading alignment), see scripts/mirrm_bp_vision.py
 
 One worker processes a frame at a time and, when free, takes the newest captured frame; skipped frames hold the last
 feature (the training augmentation models exactly this). Every robot connection that sends the start byte is one
@@ -15,11 +15,11 @@ session: the video file restarts from --start-s (the camera keeps running); a ne
 Serves until killed.
 
     # video file played in real time (sim tests)
-    python scripts/run_rgb2sm_vision.py --video /path/1.mp4 --start-s 0 --dur-s 60
+    python scripts/run_mirrm_vision.py --video /path/1.mp4 --start-s 0 --dur-s 60
     # live camera (real robot)
-    python scripts/run_rgb2sm_vision.py --camera 0 --host 0.0.0.0
+    python scripts/run_mirrm_vision.py --camera 0 --host 0.0.0.0
     # ... with a camera window (preview between sessions, person box / crop / latency during a session)
-    python scripts/run_rgb2sm_vision.py --camera 0 --show
+    python scripts/run_mirrm_vision.py --camera 0 --show
 
 Camera. No calibration is needed for a static, roughly level camera: VIMO's box condition uses focal = image diagonal and
 principal point = image centre (the convention of the training features; on MotionPRO the calibrated focal gives the
@@ -52,7 +52,7 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = ROOT / "assets/models/g1/rgb2sm"
+MODELS = ROOT / "assets/models/g1/mirrm"
 HELLO = struct.Struct("<ddi")
 HEAD = struct.Struct("<iddff")
 FEAT_DIM = 1556
@@ -205,7 +205,7 @@ def main() -> None:
     ap.add_argument("--dur-s", type=float, default=1e9)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=29710)
-    ap.add_argument("--policy-name", default="rgb2sm_x_bpa1")
+    ap.add_argument("--policy-name", default="mirrm_x_bpa1")
     ap.add_argument("--yolo", default="", help="YOLO weights (default: the path in <policy>_vision.json; downloaded if missing)")
     ap.add_argument("--yolo-every", type=int, default=3)
     ap.add_argument("--once", action="store_true", help="exit after one session (default: serve sessions until killed)")
@@ -260,7 +260,7 @@ def main() -> None:
     if not live:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first)
 
-    from rgb2sm_bp_vision import BPFeaturizer, camera_tilt, vimo_engine_path
+    from mirrm_bp_vision import BPFeaturizer, camera_tilt, vimo_engine_path
 
     hh, ww = frame0.shape[:2]
     mode = vm.get("camera_defaults", {}).get("focal", "calibrated") if args.focal_mode == "policy" else args.focal_mode

@@ -1,11 +1,11 @@
 """Check the MirrorMan policy against a rollout recorded in the training simulator.
 
-The fixture ``assets/models/g1/rgb2sm/rgb2sm_x_bpa1_check.npz`` (weights package) holds, per control step, the robot
+The fixture ``assets/models/g1/mirrm/mirrm_x_bpa1_check.npz`` (weights package) holds, per control step, the robot
 state, the proprioceptive observation, the video frames of the visual window, the heading input and the action of the
 training-side policy, plus the clip's causal VIMO features and BRplus' first-frame torso heading. Feeding the recorded
 states through this policy (replay source) must reproduce the observation and the actions.
 
-    python tests/test_rgb2sm_policy.py      # or: pytest tests/test_rgb2sm_policy.py
+    python tests/test_mirrm_policy.py      # or: pytest tests/test_mirrm_policy.py
 """
 
 import numpy as np
@@ -13,18 +13,18 @@ import pytest
 from box import Box
 
 from robojudo.config import ASSETS_DIR
-from robojudo.config.g1.policy.g1_rgb2sm_policy_cfg import G1MirrorManPolicyCfg
-from robojudo.policy.rgb2sm_policy import RGB2SuperMimicPolicy
+from robojudo.config.g1.policy.g1_mirrm_policy_cfg import G1MirrorManPolicyCfg
+from robojudo.policy.mirrm_policy import MirrmPolicy
 
-POLICY_NAMES = ["rgb2sm_x_bpa1"]
-CFGS = {"rgb2sm_x_bpa1": G1MirrorManPolicyCfg}
+POLICY_NAMES = ["mirrm_x_bpa1"]
+CFGS = {"mirrm_x_bpa1": G1MirrorManPolicyCfg}
 
 
 @pytest.mark.parametrize("policy_name", POLICY_NAMES)
-def test_rgb2sm_policy_matches_training_env(policy_name):
-    fx = np.load(ASSETS_DIR / f"models/g1/rgb2sm/{policy_name}_check.npz")
+def test_mirrm_policy_matches_training_env(policy_name):
+    fx = np.load(ASSETS_DIR / f"models/g1/mirrm/{policy_name}_check.npz")
     cfg = CFGS[policy_name](policy_name=policy_name, visual_source="replay", autostart=True)
-    policy = RGB2SuperMimicPolicy(cfg_policy=cfg, device="cpu")
+    policy = MirrmPolicy(cfg_policy=cfg, device="cpu")
 
     n_obs = fx["obs_policy"].shape[1]
     k = len(policy.offsets)
@@ -56,4 +56,4 @@ def test_rgb2sm_policy_matches_training_env(policy_name):
 
 if __name__ == "__main__":
     for name in POLICY_NAMES:
-        test_rgb2sm_policy_matches_training_env(name)
+        test_mirrm_policy_matches_training_env(name)

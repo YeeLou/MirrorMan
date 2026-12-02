@@ -1,6 +1,6 @@
-"""Video-driven SuperMimic policy for RoboJuDo (RGB2Supermimic, real-time version).
+"""Video-driven SuperMimic policy for RoboJuDo (MirrorMan, real-time version).
 
-The robot imitates the person in an RGB video. A separate vision process (``scripts/run_rgb2sm_vision.py``, GPU)
+The robot imitates the person in an RGB video. A separate vision process (``scripts/run_mirrm_vision.py``, GPU)
 turns every processed camera frame into BeyondRetarget's causal motion feature u_t (1024-d) and streams it here;
 this policy runs at 50 Hz on the robot side and needs only the joint encoders, the pelvis IMU and the torso
 orientation from FK -- no reference motion, no state estimation.
@@ -19,9 +19,9 @@ Actor input (exported by the MirrorMan training code; layout in ``<policy_name>.
     Official exports (meta heading.body = pelvis) use the pelvis yaw and BR's pelvis heading instead of the torso's.
 
 Visual sources: "stream" (TCP from the vision process, wall-clock timed; real robot / real-time sim) and "replay"
-(u from a file, step-indexed; deterministic simulation checks, see tests/test_rgb2sm_policy.py).
+(u from a file, step-indexed; deterministic simulation checks, see tests/test_mirrm_policy.py).
 
-Start / stop. Multi-policy pipeline (``start_on_switch``, e.g. g1_switch_rgb2sm_real: PD prepare -> AMO walking ->
+Start / stop. Multi-policy pipeline (``start_on_switch``, e.g. mirrorman_switch_real: PD prepare -> AMO walking ->
 video imitation): switching to this policy starts a new video session; switching away leaves it. Single-policy
 pipeline -- controller commands: ``[MOTION_FADE_IN]`` starts the video (stream: the vision process starts its
 clock, frame 0 is captured 0.3 s later) -- with ``autostart`` at init, waiting for frame 0; ``[MOTION_FADE_OUT]`` pauses (the
@@ -46,14 +46,14 @@ import numpy as np
 import torch
 
 from robojudo.policy import Policy, policy_registry
-from robojudo.policy.policy_cfgs import RGB2SuperMimicPolicyCfg
+from robojudo.policy.policy_cfgs import MirrmPolicyCfg
 from robojudo.tools.tool_cfgs import DoFConfig
 
 logger = logging.getLogger(__name__)
 
 _GRAVITY = np.array([0.0, 0.0, -1.0])
 
-# vision stream protocol (little endian), see scripts/run_rgb2sm_vision.py
+# vision stream protocol (little endian), see scripts/run_mirrm_vision.py
 HELLO = struct.Struct("<ddi")  # t0 (wall time of frame 0), fps, n_frames (-1: live camera)
 HEAD = struct.Struct("<iddff")  # frame (-1: end), capture time, send time, BR torso / pelvis yaw of that frame (rad)
 U_BYTES = 1024 * 2  # float16, BR's u (meta video.feature_dim overrides: BP exports send 1556-d VIMO features)
@@ -143,7 +143,7 @@ class StreamSource:
                 break
             except OSError:
                 if time.time() > t_end:
-                    raise TimeoutError(f"[RGB2SuperMimic] no vision process at {self.addr}")
+                    raise TimeoutError(f"[MirrorMan] no vision process at {self.addr}")
                 time.sleep(0.5)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(None)
@@ -152,7 +152,7 @@ class StreamSource:
     def connect(self):
         """Check that the vision process is up (models warmed up there); the session is opened at start()."""
         self._open(self.timeout_s).close()
-        logger.info(f"[RGB2SuperMimic] vision process reachable at {self.addr}")
+        logger.info(f"[MirrorMan] vision process reachable at {self.addr}")
 
     def start(self):
         """Open a session and ask the vision process to start the video (frame 0 is captured 0.1 s later); the
@@ -174,7 +174,7 @@ class StreamSource:
             self.sock.sendall(b"S")
             t0, self.fps, self.n_frames = HELLO.unpack(self._recv(HELLO.size))
             self.t0 = t0
-            logger.info(f"[RGB2SuperMimic] video starts in {t0 - time.time():.2f} s ({self.fps:.0f} fps, frames {self.n_frames})")
+            logger.info(f"[MirrorMan] video starts in {t0 - time.time():.2f} s ({self.fps:.0f} fps, frames {self.n_frames})")
             while True:
                 fr, t_cap, _, br_yaw_torso, br_yaw_pelvis = HEAD.unpack(self._recv(HEAD.size))
                 br_yaw = br_yaw_pelvis if self.heading_body == "pelvis" else br_yaw_torso
@@ -193,7 +193,7 @@ class StreamSource:
                         self.order = self.order[-300:]
                 self.lat.append(time.time() - t_cap)
         except (ConnectionError, OSError, TimeoutError) as e:
-            logger.warning(f"[RGB2SuperMimic] vision stream ended: {e}")
+            logger.warning(f"[MirrorMan] vision stream ended: {e}")
         self.ended = True
 
     def video_step(self, step_count: int) -> int:
@@ -213,7 +213,7 @@ class StreamSource:
         t_end = time.time() + timeout_s
         while not self.ready():
             if time.time() > t_end or self.ended:
-                raise TimeoutError("[RGB2SuperMimic] no frame from the vision process")
+                raise TimeoutError("[MirrorMan] no frame from the vision process")
             time.sleep(0.005)
 
     def get(self, f: int) -> np.ndarray | None:
@@ -235,10 +235,10 @@ class StreamSource:
 
 # ---------------------------------------------------------------- policy
 @policy_registry.register
-class RGB2SuperMimicPolicy(Policy):
-    cfg_policy: RGB2SuperMimicPolicyCfg
+class MirrmPolicy(Policy):
+    cfg_policy: MirrmPolicyCfg
 
-    def __init__(self, cfg_policy: RGB2SuperMimicPolicyCfg, device: str = "cpu"):
+    def __init__(self, cfg_policy: MirrmPolicyCfg, device: str = "cpu"):
         with open(cfg_policy.meta_file) as f:
             self.meta = json.load(f)
         meta = self.meta
@@ -331,7 +331,7 @@ class RGB2SuperMimicPolicy(Policy):
                 case "[MOTION_FADE_OUT]":  # pause: keep balancing on the current visual window
                     self.paused = True
                 case "[MOTION_RESET]":
-                    logger.warning("[RGB2SuperMimic] reset: restart the vision process for a new video")
+                    logger.warning("[MirrorMan] reset: restart the vision process for a new video")
                     self.reset()
                     return
         self.step_count += 1
@@ -350,7 +350,7 @@ class RGB2SuperMimicPolicy(Policy):
 
     def get_observation(self, env_data, ctrl_data):
         if self.heading_body == "torso_link" and env_data.torso_quat is None:
-            raise ValueError("RGB2SuperMimicPolicy needs torso_quat (set update_with_fk=True in the env config)")
+            raise ValueError("MirrmPolicy needs torso_quat (set update_with_fk=True in the env config)")
         if not self.started and (self.cfg_policy.autostart or self._armed):
             self._start()
             self._armed = False
@@ -422,7 +422,7 @@ class RGB2SuperMimicPolicy(Policy):
     def _start(self):
         self.source.start()
         self.started = True
-        logger.info("[RGB2SuperMimic] imitation started")
+        logger.info("[MirrorMan] imitation started")
 
     def get_init_dof_pos(self) -> np.ndarray:
         return self.default_dof_pos.copy()
@@ -437,7 +437,7 @@ class RGB2SuperMimicPolicy(Policy):
         g_rob = _quat_apply_inv(base_quat, _GRAVITY)[2]
         if dz > self.term_height or abs(g_ref - g_rob) > self.term_tilt:
             self.failed = True
-            logger.warning(f"[RGB2SuperMimic] fall rule at step {k} (dz={dz:.3f}, dg={g_ref - g_rob:.3f})")
+            logger.warning(f"[MirrorMan] fall rule at step {k} (dz={dz:.3f}, dg={g_ref - g_rob:.3f})")
 
     def eval_summary(self) -> dict:
         lat = list(getattr(self.source, "lat", []))
@@ -458,7 +458,7 @@ class RGB2SuperMimicPolicy(Policy):
             return
         self.result_written = True
         s = self.eval_summary()
-        logger.info(f"[RGB2SuperMimic] {'failed' if self.failed else 'done'}: {s}")
+        logger.info(f"[MirrorMan] {'failed' if self.failed else 'done'}: {s}")
         if self.cfg_policy.eval_result_dir:
             out = Path(self.cfg_policy.eval_result_dir) / f"{self.cfg_policy.policy_name}.json"
             out.parent.mkdir(parents=True, exist_ok=True)

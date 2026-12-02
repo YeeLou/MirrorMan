@@ -21,14 +21,14 @@ fixed lag of 0.26 s. The deployment builds on [RoboJuDo](https://github.com/Hans
 
 | Path | What |
 |---|---|
-| `scripts/run_rgb2sm_vision.py` | vision process (camera or video file -> features over TCP) |
-| `scripts/rgb2sm_bp_vision.py`, `scripts/bp_vimo.py` | VIMO window pass, TensorRT backbone, CUDA-graph temporal part, BRplus G1 head (first-frame heading) |
+| `scripts/run_mirrm_vision.py` | vision process (camera or video file -> features over TCP) |
+| `scripts/mirrm_bp_vision.py`, `scripts/bp_vimo.py` | VIMO window pass, TensorRT backbone, CUDA-graph temporal part, BRplus G1 head (first-frame heading) |
 | `scripts/run_pipeline.py` | robot side: `python scripts/run_pipeline.py -c <config>` |
 | `robojudo/config/g1/g1_cfg.py` | the pipelines (below) |
-| `robojudo/policy/rgb2sm_policy.py` | MirrorMan policy (feature stream, timing, heading alignment, actor) |
+| `robojudo/policy/mirrm_policy.py` | MirrorMan policy (feature stream, timing, heading alignment, actor) |
 | `robojudo/policy/amo_policy.py` | [AMO](https://github.com/OpenTeleVision/AMO) locomotion, the default before / between imitation sessions |
 | `robojudo/policy/php_walk_policy.py` | PHP walking policy, backup locomotion |
-| `scripts/eval_rgb2sm_switch.py`, `scripts/bench_rgb2sm_e2e.py` | headless switch test with the vision stream, end-to-end latency benchmark |
+| `scripts/eval_mirrm_switch.py`, `scripts/bench_mirrm_e2e.py` | headless switch test with the vision stream, end-to-end latency benchmark |
 | `tests/` | policy vs. training-simulator rollout, switch flow in MuJoCo (no GPU needed) |
 | `scripts/link_weights.sh` | links the weights package into the checkout |
 | `third_party/tram/` | the part of TRAM's code that VIMO inference needs (MIT) |
@@ -70,11 +70,11 @@ scripts/link_weights.sh /path/to/mirrorman-deploy      # checks the SHA256SUMS
 
 | File | From |
 |---|---|
-| `assets/models/g1/rgb2sm/rgb2sm_x_bpa1.{pt,json}` | MirrorMan policy (TorchScript) and its metadata |
-| `assets/models/g1/rgb2sm/rgb2sm_x_bpa1_vision.json` | vision process settings |
-| `assets/models/g1/rgb2sm/bp_brplus_g1_head.pt` | BRplus G1 head (first-frame heading of the person) |
-| `assets/models/g1/rgb2sm/rgb2sm_x_bpa1_check.npz`, `*_replay_*.npz` | recorded feature streams for the replay check |
-| `assets/models/g1/rgb2sm/camera_azure_kinect_1280x720.json` | default camera (Azure Kinect, 1280 x 720) |
+| `assets/models/g1/mirrm/mirrm_x_bpa1.{pt,json}` | MirrorMan policy (TorchScript) and its metadata |
+| `assets/models/g1/mirrm/mirrm_x_bpa1_vision.json` | vision process settings |
+| `assets/models/g1/mirrm/bp_brplus_g1_head.pt` | BRplus G1 head (first-frame heading of the person) |
+| `assets/models/g1/mirrm/mirrm_x_bpa1_check.npz`, `*_replay_*.npz` | recorded feature streams for the replay check |
+| `assets/models/g1/mirrm/camera_azure_kinect_1280x720.json` | default camera (Azure Kinect, 1280 x 720) |
 | `assets/models/g1/amo/{amo_jit,adapter_jit,adapter_norm_stats}.pt` | AMO locomotion ([OpenTeleVision/AMO](https://github.com/OpenTeleVision/AMO)) |
 | `assets/models/g1/php_walk/php_walk_d2.{pt,json}` | PHP walking policy (backup locomotion), D2 weights |
 | `assets/vision/vimo_checkpoint.pth.tar` | VIMO checkpoint of [TRAM](https://github.com/yufu-wang/tram) |
@@ -93,12 +93,12 @@ python scripts/run_pipeline.py -c mirrorman_replay   # the whole clip (~10 min o
 **2. Simulation with the vision process** (video file played in real time, or `--camera 0`):
 
 ```bash
-python scripts/run_rgb2sm_vision.py --video /path/to/video.mp4      # terminal 1, GPU machine
+python scripts/run_mirrm_vision.py --video /path/to/video.mp4      # terminal 1, GPU machine
 python scripts/run_pipeline.py -c mirrorman                          # terminal 2
 ```
 
 **3. Real robot.** Vision machine with the camera:
-`python scripts/run_rgb2sm_vision.py --camera 0 --host 0.0.0.0` (add `--show` for a preview window that warns when the
+`python scripts/run_mirrm_vision.py --camera 0 --host 0.0.0.0` (add `--show` for a preview window that warns when the
 person is not fully in view). Robot side: set `VISION_HOST` and `net_if` in `robojudo/config/g1/g1_cfg.py`, then
 `python scripts/run_pipeline.py -c mirrorman_switch_real`. The clocks of the two machines must be synchronised (chrony /
 PTP): the robot times the video by the capture timestamps. After the PD prepare phase the robot is in AMO locomotion (Select;

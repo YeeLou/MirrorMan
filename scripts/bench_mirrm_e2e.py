@@ -1,7 +1,7 @@
-"""End-to-end timing of an RGB2SuperMimic policy with its vision process (11-24): headless MuJoCo, real time, stream source.
+"""End-to-end timing of an MirrorMan policy with its vision process (11-24): headless MuJoCo, real time, stream source.
 
 Start the vision process first (it prints its per-stage timing and GPU memory at the session end), then e.g.
-    python scripts/bench_rgb2sm_e2e.py -c mirrorman_headless --port 29750 --max-s 60
+    python scripts/bench_mirrm_e2e.py -c mirrorman_headless --port 29750 --max-s 60
 Measured on the robot side, per control step (50 Hz):
   * capture -> received at the policy (vision latency incl. TCP),
   * staleness of the newest window frame: the window's last offset needs video frame f = round(0.6 (k + 1 + max offset));

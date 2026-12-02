@@ -12,10 +12,10 @@ Changes made for MirrorMan (2026):
 * removed the policies other than AMO and the PHP walking policy (Unitree, Unitree w/o gait, Smooth, H2H, BeyondMimic,
   ASAP / KungfuBot, TWIST, ProtoMotions, RGMT, SuperMimic), their configs, motion controllers (motion library, H2H,
   KungfuBot, TWIST, BeyondMimic, TWIST redis), the loco-mimic pipeline, the H1 robot and the PHC submodule;
-* added the MirrorMan policy (`robojudo/policy/rgb2sm_policy.py`, `robojudo/config/g1/policy/g1_rgb2sm_policy_cfg.py`),
+* added the MirrorMan policy (`robojudo/policy/mirrm_policy.py`, `robojudo/config/g1/policy/g1_mirrm_policy_cfg.py`),
   the PHP walking policy (`robojudo/policy/php_walk_policy.py`), the MirrorMan pipelines (`robojudo/config/g1/g1_cfg.py`),
-  the vision process (`scripts/run_rgb2sm_vision.py`, `scripts/rgb2sm_bp_vision.py`, `scripts/bp_vimo.py`), the latency
-  benchmark and switch test (`scripts/bench_rgb2sm_e2e.py`, `scripts/eval_rgb2sm_switch.py`), tests, and
+  the vision process (`scripts/run_mirrm_vision.py`, `scripts/mirrm_bp_vision.py`, `scripts/bp_vimo.py`), the latency
+  benchmark and switch test (`scripts/bench_mirrm_e2e.py`, `scripts/eval_mirrm_switch.py`), tests, and
   `scripts/link_weights.sh`;
 * the multi-policy pipeline and the Unitree environments are RoboJuDo's, with the changes of our fork.
 

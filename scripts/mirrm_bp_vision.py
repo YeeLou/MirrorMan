@@ -1,4 +1,4 @@
-"""BP backend of the RGB2SuperMimic vision process (scripts/run_rgb2sm_vision.py --model bp, 11-24).
+"""BP backend of the MirrorMan vision process (scripts/run_mirrm_vision.py --model bp, 11-24).
 
 Per processed camera frame: BR's 256 x 256 crop (the same crop function as the BR backend, = the MotionPRO crops BP's
 features were computed on) -> TRAM's VIMO (frozen, PyTorch fp16): ViT-H backbone of the crop, then the temporal part
@@ -66,9 +66,9 @@ class TRTBackbone:
 
 
 def vimo_engine_path(spec: str | None) -> str | None:
-    """Engine file of the ViT-H backbone: "auto" = $RGB2SM_CACHE or $XDG_CACHE_HOME/rgb2sm or ~/.cache/rgb2sm /
-    vimo_vith_b1_fp16_trt<version>_<gpu>.engine (an engine only
-    runs on the GPU model / TensorRT version it was built with), a path, or None / "none" (PyTorch fp16)."""
+    """Engine file of the ViT-H backbone: "auto" = $MIRRORMAN_CACHE (or the former $RGB2SM_CACHE) or
+    $XDG_CACHE_HOME/rgb2sm or ~/.cache/rgb2sm / vimo_vith_b1_fp16_trt<version>_<gpu>.engine (an engine only runs on the
+    GPU model / TensorRT version it was built with), a path, or None / "none" (PyTorch fp16)."""
     if not spec or spec == "none":
         return None
     if spec != "auto":
@@ -79,7 +79,9 @@ def vimo_engine_path(spec: str | None) -> str | None:
         print("[vision] WARNING: no TensorRT in this environment: VIMO's ViT-H runs in PyTorch fp16 (~16 ms instead of ~3 ms per frame)", flush=True)
         return None
     gpu = torch.cuda.get_device_name(0).replace(" ", "_").replace("/", "_")
-    cache = os.environ.get("RGB2SM_CACHE") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "rgb2sm")
+    # the cache directory keeps its former name (rgb2sm) so that engines built by earlier versions are reused
+    cache = (os.environ.get("MIRRORMAN_CACHE") or os.environ.get("RGB2SM_CACHE")
+             or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "rgb2sm"))
     return os.path.join(cache, f"vimo_vith_b1_fp16_trt{trt.__version__}_{gpu}.engine")
 
 
@@ -144,8 +146,8 @@ class BPFeaturizer:
         self.vf, self.bp_condition, self.rot6d = vf, bp_condition, rot6d_hmr2
         self.dev = dev
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # deploy/: relative paths in the vision json
-        tram_root = tram_root or os.environ.get("MIRRORMAN_TRAM_ROOT") or os.environ.get("RGB2SM_TRAM_ROOT") or vision["tram_root"]
-        vimo_ckpt = vimo_ckpt or os.environ.get("MIRRORMAN_VIMO_CKPT") or os.environ.get("RGB2SM_VIMO_CKPT") or vision["vimo_checkpoint"]
+        tram_root = tram_root or os.environ.get("MIRRORMAN_TRAM_ROOT") or vision["tram_root"]
+        vimo_ckpt = vimo_ckpt or os.environ.get("MIRRORMAN_VIMO_CKPT") or vision["vimo_checkpoint"]
         tram_root, vimo_ckpt = (p if os.path.isabs(p) else os.path.join(root, p) for p in (tram_root, vimo_ckpt))
         for p, what in ((tram_root, "TRAM code (--tram-root / MIRRORMAN_TRAM_ROOT; deploy/third_party/tram + data/smpl from the weights package)"), (vimo_ckpt, "VIMO checkpoint (--vimo-ckpt / MIRRORMAN_VIMO_CKPT; assets/vision/ of the weights package)")):
             if not os.path.exists(p):

@@ -1,5 +1,5 @@
 """G1 PHP walking policy (TienKung-Lab DWAQ) for RoboJuDo: IsaacLab joint order, default pose, PD gains and effort limits
-of the training env (params/env.yaml; the same BeyondMimic G1 gains as the SuperMimic / RGB2SuperMimic policies, so
+of the training env (params/env.yaml; the same BeyondMimic G1 gains as the SuperMimic / MirrorMan policies, so
 switching between them changes no gains). Weights: D2 model_20997 (group C fine-tuned with upper-body / waist
 smoothness rewards). Values: assets/models/g1/php_walk/php_walk_d2.json (exported by the training repository)."""
 

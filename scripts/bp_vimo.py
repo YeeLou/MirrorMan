@@ -3,9 +3,9 @@ training code). Verbatim copies of
   the training code's tools/vimo_features.py   motion_hidden, windows, _windows (the causal-window VIMO pass the training
                                                  features were made with) + TRAM loading (stubs for modules VIMO inference
                                                  does not use)
-  the training code's rgb2sm/brplus_head.py    G1Head, bp_condition, rot6d_hmr2 (BRplus' G1 head, decoder6_motion_v6)
+  the training code's brplus_head.py    G1Head, bp_condition, rot6d_hmr2 (BRplus' G1 head, decoder6_motion_v6)
 Needs TRAM's repo (lib.models.hmr_vimo; github.com/RGB2robo/BR_plus or upstream TRAM) with its data/smpl files, given by
-``tram_root`` (env RGB2SM_TRAM_ROOT / --tram-root), and the VIMO checkpoint.
+``tram_root`` (env MIRRORMAN_TRAM_ROOT / --tram-root), and the VIMO checkpoint.
 """
 
 from __future__ import annotations

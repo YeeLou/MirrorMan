@@ -1,8 +1,8 @@
 """Headless MuJoCo check of the multi-policy flow walking -> video imitation (MirrorMan) -> walking ...
 (mirrorman_switch without viewer / keyboard; the switches are issued by this script at fixed times).
 
-    python scripts/run_rgb2sm_vision.py --video /path/1.mp4 --dur-s 60      # vision process first
-    python scripts/eval_rgb2sm_switch.py --eval-ref /path/<clip>.npz
+    python scripts/run_mirrm_vision.py --video /path/1.mp4 --dur-s 60      # vision process first
+    python scripts/eval_mirrm_switch.py --eval-ref /path/<clip>.npz
 """
 
 import argparse

@@ -25,4 +25,4 @@ def __getattr__(name: str) -> type[Policy]:
 # ===== MirrorMan deployment: the video-imitation policy, AMO (default locomotion) and the PHP walking policy (backup) =====
 policy_registry.add("AMOPolicy", ".amo_policy")
 policy_registry.add("PhpWalkPolicy", ".php_walk_policy")
-policy_registry.add("RGB2SuperMimicPolicy", ".rgb2sm_policy")
+policy_registry.add("MirrmPolicy", ".mirrm_policy")
