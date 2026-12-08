@@ -13,11 +13,11 @@ import pytest
 from box import Box
 
 from robojudo.config import ASSETS_DIR
-from robojudo.config.g1.policy.g1_mirrm_policy_cfg import G1MirrorManPolicyCfg
+from robojudo.config.g1.policy.g1_mirrm_policy_cfg import G1MirrorManAMPXPolicyCfg, G1MirrorManPolicyCfg
 from robojudo.policy.mirrm_policy import MirrmPolicy
 
-POLICY_NAMES = ["mirrm_x_bpa1"]
-CFGS = {"mirrm_x_bpa1": G1MirrorManPolicyCfg}
+POLICY_NAMES = ["mirrm_x_bpa1", "mirrm_x_bpa1_ampx"]
+CFGS = {"mirrm_x_bpa1": G1MirrorManPolicyCfg, "mirrm_x_bpa1_ampx": G1MirrorManAMPXPolicyCfg}
 
 
 @pytest.mark.parametrize("policy_name", POLICY_NAMES)

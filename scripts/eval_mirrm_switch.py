@@ -20,20 +20,20 @@ def main():
     ap.add_argument(
         "--plan",
         default="amo:3,mirrorman:30,amo:3,mirrorman:10",
-        help="phase:seconds, ... (amo / mirrorman / walk); walk@vx/vy/wz:seconds walks with that velocity command (PhpWalkPolicy, policy 2)",
+        help="phase:seconds, ... (amo / mirrorman / walk / mirrorman_ampx); walk@vx/vy/wz:seconds walks with that velocity command (PhpWalkPolicy, policy 2)",
     )
     ap.add_argument("--port", type=int, default=0, help="vision port (default: the config's)")
     a = ap.parse_args()
     cfg = ConfigManager(config_name="mirrorman_switch").get_cfg()
     cfg.env.headless = True
     cfg.ctrl = []
-    for p in cfg.policies[1:2]:
+    for p in (cfg.policies[1], cfg.policies[3]):  # the two video policies
         p.eval_ref_path = a.eval_ref
         if a.port:
             p.vision_port = a.port
     pipeline = getattr(robojudo.pipeline, cfg.pipeline_type)(cfg=cfg)
     pm = pipeline.policy_manager
-    ids = {"amo": 0, "mirrorman": 1, "walk": 2}
+    ids = {"amo": 0, "mirrorman": 1, "walk": 2, "mirrorman_ampx": 3}
     env = pipeline.env
     log = []
     for phase in a.plan.split(","):

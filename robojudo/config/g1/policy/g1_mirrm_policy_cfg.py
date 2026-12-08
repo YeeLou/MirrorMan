@@ -19,4 +19,14 @@ class G1MirrorManPolicyCfg(MirrmPolicyCfg):
     action_clip: float | None = 20.0  # |raw action| limit of the training environment
 
 
+class G1MirrorManAMPXPolicyCfg(G1MirrorManPolicyCfg):
+    """MirrorMan with the jump fix (research run X_BPA1_AMPX ckpt 9600): the real-time stage distilled towards a reference
+    whose vertical pelvis motion around each flight is scaled by the flight's foot clearance (2.0 at 5 cm -> 1.4 at 25 cm),
+    with the distillation weight x5 in those windows. Same inputs, vision process and features as mirrm_x_bpa1. Jumps:
+    pelvis rise 0.89 of the person's (mirrm_x_bpa1 0.62); MotionPRO eval 34.3 mm / 11, BEDLAM 43.7 mm / 35; whole MotionPRO
+    clips drift somewhat more (end displacement 1.9 vs 1.0 m in the training simulator, 1.6 vs 1.0 m in MuJoCo)."""
+
+    policy_name: str = "mirrm_x_bpa1_ampx"
+
+
 # name used by the research configs / scripts

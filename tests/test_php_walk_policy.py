@@ -136,10 +136,11 @@ def test_switch_configs_default_walking():
     for name in ("mirrorman_switch", "mirrorman_switch_real"):
         cfg = ConfigManager(config_name=name).get_cfg()
         names = [type(c).__name__ for c in cfg.policies]
-        assert names == ["G1AmoPolicyCfg", "G1MirrorManPolicyCfg", "G1PhpWalkPolicyCfg"], names
+        assert names == ["G1AmoPolicyCfg", "G1MirrorManPolicyCfg", "G1PhpWalkPolicyCfg", "G1MirrorManAMPXPolicyCfg"], names
         trig = cfg.ctrl[0].triggers_extra
         assert trig.get("2" if name == "mirrorman_switch" else "Start") == "[POLICY_SWITCH],1"
         assert trig.get("3" if name == "mirrorman_switch" else "Right") == "[POLICY_SWITCH],2"
+        assert trig.get("4" if name == "mirrorman_switch" else "X") == "[POLICY_SWITCH],3"
         # same PD gains as the video policy (no gain change on a switch)
         walk = cfg.policies[2].obs_dof
         assert np.allclose(walk.stiffness, META["stiffness"]) and np.allclose(

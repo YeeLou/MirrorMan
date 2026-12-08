@@ -72,6 +72,7 @@ scripts/link_weights.sh /path/to/mirrorman-deploy      # checks the SHA256SUMS
 |---|---|
 | `assets/models/g1/mirrm/mirrm_x_bpa1.{pt,json}` | MirrorMan policy (TorchScript) and its metadata |
 | `assets/models/g1/mirrm/mirrm_x_bpa1_vision.json` | vision process settings |
+| `assets/models/g1/mirrm/mirrm_x_bpa1_ampx.{pt,json}`, `_vision.json`, `_check.npz` | MirrorMan with the jump fix (higher jumps; same inputs and vision process) |
 | `assets/models/g1/mirrm/bp_brplus_g1_head.pt` | BRplus G1 head (first-frame heading of the person) |
 | `assets/models/g1/mirrm/mirrm_x_bpa1_check.npz`, `*_replay_*.npz` | recorded feature streams for the replay check |
 | `assets/models/g1/mirrm/camera_azure_kinect_1280x720.json` | default camera (Azure Kinect, 1280 x 720) |
@@ -103,7 +104,7 @@ person is not fully in view). Robot side: set `VISION_HOST` and `net_if` in `rob
 `python scripts/run_pipeline.py -c mirrorman_switch_real`. The clocks of the two machines must be synchronised (chrony /
 PTP): the robot times the video by the capture timestamps. After the PD prepare phase the robot is in AMO locomotion (Select;
 the sticks command the velocity); Start begins a video session (the person should stand fully in view; the robot
-imitates with a 0.26 s delay); Select returns to AMO; D-pad Right switches to the PHP walking policy (backup); A shuts
+imitates with a 0.26 s delay); X does the same with the jump fix (`mirrm_x_bpa1_ampx`: higher jumps, same vision process); Select returns to AMO; D-pad Right switches to the PHP walking policy (backup); A shuts
 down (damping). Keep the robot on a gantry for the
 first sessions.
 
