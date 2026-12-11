@@ -58,10 +58,14 @@ class TRTBackbone:
         self.y = torch.empty(tuple(self.engine.get_tensor_shape("feat")), dtype=torch.float16, device="cuda")
         self.ctx.set_tensor_address("img", self.x.data_ptr())
         self.ctx.set_tensor_address("feat", self.y.data_ptr())
+        self.stream = torch.cuda.Stream()  # TensorRT on the legacy default stream adds synchronisations (TensorRT warns)
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         self.x.copy_(x)
-        self.ctx.execute_async_v3(torch.cuda.current_stream().cuda_stream)
+        cur = torch.cuda.current_stream()
+        self.stream.wait_stream(cur)
+        self.ctx.execute_async_v3(self.stream.cuda_stream)
+        cur.wait_stream(self.stream)
         return self.y
 
 
@@ -97,13 +101,19 @@ def build_vimo_engine(backbone: torch.nn.Module, engine: str) -> None:
     print(f"[vision] building the VIMO ViT-H TensorRT engine {engine} (first start on this GPU / TensorRT, ~1 min)", flush=True)
     with tempfile.TemporaryDirectory(dir=os.path.dirname(engine)) as tmp:
         onnx = os.path.join(tmp, "vimo_vith.onnx")
+        # copy on the CPU, only the fp16 copy goes to the GPU (6 GB GPUs: the fp32 ViT-H on the GPU + a GPU copy + the build
+        # do not fit); the caller drops the PyTorch backbone once the engine exists
+        backbone.cpu()
+        torch.cuda.empty_cache()
         bb = copy.deepcopy(backbone)
         bb.half()  # TRAM's ViT overrides half() / eval() without returning self
         bb.eval()
+        bb.to("cuda")
         with torch.no_grad():
             torch.onnx.export(bb, (torch.randn(1, 3, 256, 192, device="cuda", dtype=torch.float16),), onnx, input_names=["img"],
                               output_names=["feat"], opset_version=17, dynamo=False)
         del bb
+        torch.cuda.empty_cache()
         logger = trt.Logger(trt.Logger.WARNING)
         builder = trt.Builder(logger)
         net = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
@@ -115,6 +125,96 @@ def build_vimo_engine(backbone: torch.nn.Module, engine: str) -> None:
         plan = builder.build_serialized_network(net, cfg)
         if plan is None:
             raise RuntimeError("VIMO engine build failed")
+        with open(engine + ".tmp", "wb") as fh:
+            fh.write(bytes(plan))
+        os.replace(engine + ".tmp", engine)
+    torch.cuda.empty_cache()
+
+
+class TRTTemporal:
+    """VIMO's temporal part (bp_vimo.TemporalWindow: st_module + SMPL head + motion module on the 16-frame window) as a
+    TensorRT fp16 engine. Reads the featurizer's static window buffer in place; outputs h6 / h / pose / shape at position 15."""
+
+    def __init__(self, path: str, feat: torch.Tensor):
+        import tensorrt as trt
+
+        self.engine = trt.Runtime(trt.Logger(trt.Logger.WARNING)).deserialize_cuda_engine(open(path, "rb").read())
+        if self.engine is None:
+            raise RuntimeError(f"cannot load {path} (other GPU / TensorRT version? delete it to rebuild)")
+        self.ctx = self.engine.create_execution_context()
+        tmap = {trt.float32: torch.float32, trt.float16: torch.float16}
+        dt = {n: tmap[self.engine.get_tensor_dtype(n)] for n in ("feat", "binfo", "h6", "h", "pose", "shape")}  # I/O types as exported
+        self.binfo = torch.zeros(tuple(self.engine.get_tensor_shape("binfo")), dtype=dt["binfo"], device="cuda")
+        self.out = {n: torch.empty(tuple(self.engine.get_tensor_shape(n)), dtype=dt[n], device="cuda") for n in ("h6", "h", "pose", "shape")}
+        assert feat.dtype == dt["feat"] and feat.is_contiguous(), (feat.dtype, dt["feat"])
+        self.ctx.set_tensor_address("feat", feat.data_ptr())
+        self.ctx.set_tensor_address("binfo", self.binfo.data_ptr())
+        for n, t in self.out.items():
+            self.ctx.set_tensor_address(n, t.data_ptr())
+        self.stream = torch.cuda.Stream()  # not the legacy default stream (see TRTBackbone)
+
+    def __call__(self, binfo: torch.Tensor) -> dict:
+        self.binfo.copy_(binfo)
+        cur = torch.cuda.current_stream()
+        self.stream.wait_stream(cur)
+        self.ctx.execute_async_v3(self.stream.cuda_stream)
+        cur.wait_stream(self.stream)
+        return {n: t.float()[None] for n, t in self.out.items()}
+
+
+def vimo_temporal_engine_path(spec: str | None) -> str | None:
+    """Engine file of the temporal part: "auto" = the ViT-H engine's cache dir / vimo_temporal_w16_fp16_trt<version>_<gpu>.engine,
+    a path, or None / "none" (PyTorch fp16 eager, or replayed as a CUDA graph)."""
+    if not spec or spec == "none":
+        return None
+    if spec != "auto":
+        return os.path.expanduser(spec)
+    p = vimo_engine_path("auto")
+    return None if p is None else p.replace("vimo_vith_b1_fp16_", "vimo_temporal_w16_fp16_")
+
+
+def build_temporal_engine(model, engine: str) -> None:
+    """ONNX (fp32) of bp_vimo.TemporalWindow on the loaded weights -> fp32 constant folding (onnxruntime) -> fp16 graph (I/O
+    as given) -> strongly typed TensorRT engine; ~1-2 min on the first start on a GPU. Needs onnx, onnxruntime,
+    onnxconverter-common. Against the PyTorch fp16 path: features cosine >= 0.99999 (RTX 2060, 11-25)."""
+    import tempfile
+
+    import onnx
+    import onnxruntime as ort
+    import tensorrt as trt
+    from onnxconverter_common import float16
+
+    import bp_vimo
+
+    os.makedirs(os.path.dirname(engine), exist_ok=True)
+    print(f"[vision] building the VIMO temporal-part TensorRT engine {engine} (first start on this GPU / TensorRT, ~1-2 min)", flush=True)
+    W = bp_vimo.W
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(engine)) as tmp:
+        f32, fold = os.path.join(tmp, "temporal_fp32.onnx"), os.path.join(tmp, "temporal_fp32_folded.onnx")
+        net = bp_vimo.TemporalWindow(model).eval()
+        args = (torch.randn(W, 1280, 16, 12, device="cuda", dtype=torch.float16), torch.randn(W, 3, device="cuda") * 0.3)
+        with torch.no_grad():
+            torch.onnx.export(net, args, f32, dynamo=False, opset_version=17, input_names=["feat", "binfo"],
+                              output_names=["h6", "h", "pose", "shape"], do_constant_folding=False)
+        so = ort.SessionOptions()
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC  # standard ONNX ops only
+        so.optimized_model_filepath = fold
+        ort.InferenceSession(f32, so, providers=["CPUExecutionProvider"])
+        m16 = float16.convert_float_to_float16(onnx.load(fold), keep_io_types=True, disable_shape_infer=True, check_fp16_ready=False)
+        for n in m16.graph.node:  # feat.float() of the fp32 graph: the fp16 graph takes the fp16 input as it is
+            if n.op_type == "Cast" and n.input[0] == "feat":
+                n.attribute[0].i = onnx.TensorProto.FLOAT16
+        logger = trt.Logger(trt.Logger.WARNING)
+        builder = trt.Builder(logger)
+        net_trt = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
+        parser = trt.OnnxParser(net_trt, logger)
+        if not parser.parse(m16.SerializeToString()):
+            raise RuntimeError("\n".join(str(parser.get_error(i)) for i in range(parser.num_errors)))
+        cfg = builder.create_builder_config()
+        cfg.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, 2 << 30)
+        plan = builder.build_serialized_network(net_trt, cfg)
+        if plan is None:
+            raise RuntimeError("VIMO temporal engine build failed")
         with open(engine + ".tmp", "wb") as fh:
             fh.write(bytes(plan))
         os.replace(engine + ".tmp", engine)
@@ -135,10 +235,13 @@ def _smpl_head_forward(self, x, **kwargs):
 class BPFeaturizer:
     """Causal VIMO features of a stream of processed frames (one call per processed frame, in order).
     backbone_engine: TensorRT engine of the ViT-H backbone (default: PyTorch fp16); cuda_graph: the temporal part (16-frame
-    window: st_module + SMPL head + motion module + feature assembly) replayed as a CUDA graph (same kernels, ~4x faster)."""
+    window: st_module + SMPL head + motion module + feature assembly) replayed as a CUDA graph (same kernels, ~4x faster);
+    temporal_engine: the temporal part as a TensorRT fp16 engine instead (built if missing; on GPUs where the CUDA graph is
+    not enough, e.g. RTX 2060: 10.6 vs 18.9 ms)."""
 
     def __init__(self, vision: dict, models_dir: str, focal: float, principal: tuple[float, float], tilt: np.ndarray, dev: str = "cuda",
-                 backbone_engine: str | None = None, cuda_graph: bool = False, tram_root: str | None = None, vimo_ckpt: str | None = None):
+                 backbone_engine: str | None = None, cuda_graph: bool = False, tram_root: str | None = None, vimo_ckpt: str | None = None,
+                 temporal_engine: str | None = None):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import bp_vimo as vf  # self-contained copies of the VIMO window pass and the BRplus G1 head
         from bp_vimo import G1Head, bp_condition, rot6d_hmr2
@@ -180,6 +283,14 @@ class BPFeaturizer:
         self.b_imgc = torch.tensor([self.principal], dtype=torch.float32, device=dev).expand(W, 2).contiguous()
         self.b_win = torch.arange(W, device=dev)[None]
         self.graph = None
+        self.trt_t = None
+        if temporal_engine:  # TensorRT temporal part (replaces the eager / CUDA-graph PyTorch path)
+            if not os.path.exists(temporal_engine):
+                build_temporal_engine(self.model, temporal_engine)
+            self.trt_t = TRTTemporal(temporal_engine, self.b_feat)
+            self.model.st_module = self.model.smpl_head = self.model.motion_module = None  # weights live in the engine
+            torch.cuda.empty_cache()
+            cuda_graph = False
         if cuda_graph:
             with torch.no_grad():
                 self.b_box[:, 2] = 2.0
@@ -199,7 +310,10 @@ class BPFeaturizer:
         vf = self.vf
         c, sc = self.b_box[:, :2], self.b_box[:, 2]
         binfo = self.model.bbox_est(c, sc, self.b_focal, self.b_imgc)
-        o = vf.windows(self.model, self.b_feat, binfo, self.b_win, vf.W - 1, c, sc, self.b_focal, self.b_imgc)
+        if self.trt_t is not None:
+            o = self.trt_t(binfo)
+        else:
+            o = vf.windows(self.model, self.b_feat, binfo, self.b_win, vf.W - 1, c, sc, self.b_focal, self.b_imgc)
         e = torch.cat((o["h6"].float(), o["h"].float(), self.bp_condition(o["pose"].float(), o["shape"].float())), -1)
         return e, o["pose"].float()[:, :6]
 

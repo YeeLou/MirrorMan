@@ -224,6 +224,9 @@ def main() -> None:
     ap.add_argument("--vimo-trt", default=None, help="TensorRT engine of VIMO's ViT-H backbone: a path, 'auto' (default: cache dir, per GPU model / "
                     "TensorRT version, built from the loaded weights on the first start) or 'none' (PyTorch fp16)")
     ap.add_argument("--no-cuda-graph", action="store_true", help="run VIMO's temporal part eagerly (default: replayed as a CUDA graph)")
+    ap.add_argument("--vimo-temporal-trt", default="none", help="VIMO's temporal part (st_module + SMPL head + motion module) as a "
+                    "TensorRT fp16 engine: a path, 'auto' (cache dir as --vimo-trt, vimo_temporal_w16_fp16_trt<version>_<gpu>.engine, built on "
+                    "the first start; for GPUs where the CUDA graph is too slow for 30 fps, e.g. a laptop RTX 2060) or 'none' (default: CUDA graph)")
     ap.add_argument("--tram-root", default=None, help="TRAM code with data/smpl (default: MIRRORMAN_TRAM_ROOT or tram_root in the vision json)")
     ap.add_argument("--vimo-ckpt", default=None, help="vimo_checkpoint.pth.tar (default: MIRRORMAN_VIMO_CKPT or vimo_checkpoint in the vision json)")
     args = ap.parse_args()
@@ -260,7 +263,7 @@ def main() -> None:
     if not live:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first)
 
-    from mirrm_bp_vision import BPFeaturizer, camera_tilt, vimo_engine_path
+    from mirrm_bp_vision import BPFeaturizer, camera_tilt, vimo_engine_path, vimo_temporal_engine_path
 
     hh, ww = frame0.shape[:2]
     mode = vm.get("camera_defaults", {}).get("focal", "calibrated") if args.focal_mode == "policy" else args.focal_mode
@@ -276,9 +279,11 @@ def main() -> None:
     if mode == "calibrated" and (ww, hh) != tuple(camj["resolution"]):
         print(f"[vision] WARNING: frames are {ww} x {hh}, the camera json is for {camj['resolution']} (intrinsics scaled)", flush=True)
     eng = vimo_engine_path(args.vimo_trt or vm.get("vimo_backbone_engine", "auto"))  # built on the first start if missing
+    teng = vimo_temporal_engine_path(args.vimo_temporal_trt)
     bp = BPFeaturizer(vm, str(MODELS), focal, principal, camera_tilt(pitch, roll), dev, backbone_engine=eng, cuda_graph=not args.no_cuda_graph,
-                      tram_root=args.tram_root, vimo_ckpt=args.vimo_ckpt)
-    print(f"[vision] VIMO backbone: {'TensorRT ' + eng if eng else 'PyTorch fp16'}; temporal part: {'eager' if args.no_cuda_graph else 'CUDA graph'}", flush=True)
+                      tram_root=args.tram_root, vimo_ckpt=args.vimo_ckpt, temporal_engine=teng)
+    temporal = "TensorRT " + teng if teng else ("eager" if args.no_cuda_graph else "CUDA graph")
+    print(f"[vision] VIMO backbone: {'TensorRT ' + eng if eng else 'PyTorch fp16'}; temporal part: {temporal}", flush=True)
     print(f"[vision] VIMO {bp.vimo_ckpt}; box condition: {mode} focal {focal:.1f} px, principal "
           f"({principal[0]:.1f}, {principal[1]:.1f}); camera pitch {pitch} roll {roll} deg ({Path(args.camera_json).name})", flush=True)
     with torch.no_grad():  # warm up the GPU paths

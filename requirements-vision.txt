@@ -7,3 +7,7 @@ yacs
 smplx
 # optional: TensorRT for the ViT-H backbone (fp16 engine built on the first start); without it PyTorch fp16 is used
 # tensorrt
+# optional, smaller GPUs: VIMO's temporal part / YOLO11s as TensorRT engines (--vimo-temporal-trt auto, scripts/export_yolo_trt.py)
+# onnx
+# onnxruntime
+# onnxconverter-common

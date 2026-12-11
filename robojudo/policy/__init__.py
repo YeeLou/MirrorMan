@@ -26,3 +26,4 @@ def __getattr__(name: str) -> type[Policy]:
 policy_registry.add("AMOPolicy", ".amo_policy")
 policy_registry.add("PhpWalkPolicy", ".php_walk_policy")
 policy_registry.add("MirrmPolicy", ".mirrm_policy")
+policy_registry.add("MirrmLatentPolicy", ".mirrm_latent_policy")  # remote: robot side of the split MirrorMan policy

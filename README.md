@@ -26,6 +26,9 @@ fixed lag of 0.26 s. The deployment builds on [RoboJuDo](https://github.com/Hans
 | `scripts/run_pipeline.py` | robot side: `python scripts/run_pipeline.py -c <config>` |
 | `robojudo/config/g1/g1_cfg.py` | the pipelines (below) |
 | `robojudo/policy/mirrm_policy.py` | MirrorMan policy (feature stream, timing, heading alignment, actor) |
+| `robojudo/policy/mirrm_latent_policy.py`, `scripts/run_mirrm_latent_server.py` | remote version: robot side of the split policy, latent server on the vision machine |
+| `scripts/run_mirrm_latent_local.sh`, `scripts/run_mirrm_onboard.py` | remote version: vision-machine launcher, robot-PC launcher |
+| `scripts/export_yolo_trt.py` | YOLO11s as a TensorRT fp16 engine (smaller GPUs) |
 | `robojudo/policy/amo_policy.py` | [AMO](https://github.com/OpenTeleVision/AMO) locomotion, the default before / between imitation sessions |
 | `robojudo/policy/php_walk_policy.py` | PHP walking policy, backup locomotion |
 | `scripts/eval_mirrm_switch.py`, `scripts/bench_mirrm_e2e.py` | headless switch test with the vision stream, end-to-end latency benchmark |
@@ -42,6 +45,8 @@ Pipelines (`-c <name>`):
 | `mirrorman_switch` | MuJoCo test of the real-robot flow: keyboard 1 = AMO locomotion (default), 2 = video imitation, 3 = PHP walking (backup) |
 | `mirrorman_real` | real G1, MirrorMan only (L1+R1+X starts after the prepare phase) |
 | `mirrorman_switch_real` | real G1: PD prepare -> AMO locomotion (Select) <-> video imitation (Start); D-pad Right = PHP walking (backup); A = shutdown / damping |
+| `mirrorman_switch_onboard` | remote version on the robot PC (G1 PC2); buttons as `mirrorman_switch_real` |
+| `mirrorman_switch_latent`, `mirrorman{,_ampx}_latent_headless` | MuJoCo checks of the remote version |
 
 ## Setup
 
@@ -107,6 +112,26 @@ the sticks command the velocity); Start begins a video session (the person shoul
 imitates with a 0.26 s delay); X does the same with the jump fix (`mirrm_x_bpa1_ampx`: higher jumps, same vision process); Select returns to AMO; D-pad Right switches to the PHP walking policy (backup); A shuts
 down (damping). Keep the robot on a gantry for the
 first sessions.
+
+**4. Real robot, remote version (wired or Wi-Fi).** The motion control runs on the robot's own PC (G1 PC2), the video
+processing on the vision machine. The actor splits at its visual branch: per control step the vision machine computes the
+visual latent of the feature window (1536 floats, same window rule and imitation delay as the wired version) and streams it
+over TCP; the robot runs proprioception, its own heading, the latent MLP and the decoder, so the actions equal the wired
+policy's (`tests/test_mirrm_latent_policy.py`). The stream is one-way and needs no clock synchronisation: the robot derives
+its step clock from the arrival times. The session request carries the policy name and the sha256 of its weights, so both
+machines must run the same weights.
+
+```bash
+bash scripts/run_mirrm_latent_local.sh [--show] [--host <ip>]          # vision machine: vision process + latent server (port 29720)
+python scripts/run_mirrm_onboard.py --latent-host <vision machine IP>  # robot PC: mirrorman_switch_onboard (interface enP8p1s0)
+#   Wi-Fi: add --latent-margin-ms 30 (absorbs the jitter; the imitation delay grows by the same amount)
+#   MuJoCo check of the split on one machine: python scripts/run_mirrm_onboard.py -c mirrorman_latent_headless --latent-host 127.0.0.1
+```
+
+The buttons are those of `mirrorman_switch_real`. Smaller vision GPUs (e.g. a laptop RTX 2060): `VIMO_TEMPORAL_TRT=auto`
+builds VIMO's temporal part as a TensorRT engine on the first start (needs `onnx`, `onnxruntime`, `onnxconverter-common`),
+and `scripts/export_yolo_trt.py` builds YOLO11s as a TensorRT engine (pass it with `YOLO_TRT=<engine>`); together they bring
+such a laptop from about 23 to 30 frames/s.
 
 ### Camera
 

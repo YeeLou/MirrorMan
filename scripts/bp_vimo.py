@@ -38,7 +38,9 @@ def load_vimo(dev: str, tram_root: str, ckpt: str):
         sk.transform.rotate = sk.transform.resize = None
         sys.modules["skimage"], sys.modules["skimage.transform"] = sk, sk.transform
     pl = types.ModuleType("lib.pipeline")  # tracking / SLAM (SAM, DEVA, DROID): offline helpers only
-    pl.__path__ = []
+    # its __init__ (heavy imports) is skipped, light submodules stay importable from disk: BR_plus' BRplus branch imports
+    # parse_chunks from lib.pipeline.chunking (pure numpy), upstream TRAM / BR_plus main from lib.pipeline.tools (stub below)
+    pl.__path__ = [os.path.join(tram_root, "lib", "pipeline")]
     plt = types.ModuleType("lib.pipeline.tools")
     plt.parse_chunks = None
     sys.modules.setdefault("lib.pipeline", pl)
@@ -99,6 +101,29 @@ def _windows(model, feat, binfo, win, pos, center, scale, focal, img_c, n):
     trans = model.get_trans(sel(cam), c, s, focal[: n], img_c[: n])
     h6 = einops.rearrange(cap["h6"].squeeze(1), "(b t) c -> b t c", t=W)[:, pos]
     return {"h": h[:, pos].float(), "h6": h6.float(), "pose": pose[:, pos].float(), "shape": sel(shape).float(), "cam": sel(cam).float(), "trans": trans.reshape(n, 3).float()}
+
+
+class TemporalWindow(nn.Module):
+    """_windows for one window of 16 frames (output position 15), as a graph for ONNX / TensorRT: (feat (16, 1280, 16, 12) fp16,
+    binfo (16, 3)) -> h6 (1024), motion hidden h (384), VIMO pose (144), shape (10). The same ops as _windows (st_module, SMPL
+    head with its GPU zero query, motion module up to its hidden state, then l2)."""
+
+    def __init__(self, model):
+        super().__init__()
+        self.st, self.head, self.mm = model.st_module, model.smpl_head, model.motion_module
+
+    def forward(self, feat: torch.Tensor, binfo: torch.Tensor):
+        x = torch.cat([feat.float(), binfo[:, :, None, None].expand(-1, -1, 16, 12)], 1)
+        x = einops.rearrange(x, "(b t) c h w -> (b h w) t c", t=W)
+        x = self.st(x)
+        ctx = einops.rearrange(x, "(b h w) t c -> (b t) (h w) c", h=16, w=12)
+        b = ctx.shape[0]
+        t = self.head.transformer(torch.zeros(b, 1, 1, device=ctx.device), context=ctx).squeeze(1)  # (16, 1024): h6 per frame
+        pose0 = self.head.decpose(t) + self.head.init_body_pose.expand(b, -1)
+        shape = self.head.decshape(t) + self.head.init_betas.expand(b, -1)
+        h = motion_hidden(self.mm, torch.cat([pose0[None], binfo[None]], 2))  # (1, 16, 384)
+        pose = self.mm.l2(h)
+        return t[W - 1], h[0, W - 1], pose[0, W - 1], shape[W - 1]
 
 
 # ---------------------------------------------------------------- BRplus G1 head

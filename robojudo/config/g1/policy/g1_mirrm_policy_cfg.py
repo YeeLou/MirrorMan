@@ -29,4 +29,24 @@ class G1MirrorManAMPXPolicyCfg(G1MirrorManPolicyCfg):
     policy_name: str = "mirrm_x_bpa1_ampx"
 
 
+# ---------------------------------------------------------------- remote (split) MirrorMan policies
+class G1MirrorManLatentPolicyCfg(G1MirrorManPolicyCfg):
+    """mirrm_x_bpa1 split for remote deployment (robojudo/policy/mirrm_latent_policy.py): the robot runs the motion control
+    (proprioception, heading, latent MLP, decoder) and receives per control step the visual latent h (1536 floats) from
+    scripts/run_mirrm_latent_server.py on the vision machine, over a wired link or Wi-Fi. Same weights and actions as the
+    wired policy."""
+
+    policy_type: str = "MirrmLatentPolicy"
+    latent_host: str = "192.168.123.100"  # the vision machine on the robot's network (as VISION_HOST in g1_cfg.py)
+    latent_port: int = 29720
+    latent_connect_timeout_s: float = 60.0
+    latent_margin_s: float = 0.005  # jitter margin of the robot-side step clock (Wi-Fi: ~0.03; see LatentSource)
+
+
+class G1MirrorManAMPXLatentPolicyCfg(G1MirrorManLatentPolicyCfg):
+    """mirrm_x_bpa1_ampx (the jump fix), split as G1MirrorManLatentPolicyCfg."""
+
+    policy_name: str = "mirrm_x_bpa1_ampx"
+
+
 # name used by the research configs / scripts
