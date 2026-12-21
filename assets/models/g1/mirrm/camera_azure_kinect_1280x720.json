@@ -1,0 +1,15 @@
+{
+ "camera": "Azure Kinect colour camera, 1280 x 720 at 30 fps (UVC)",
+ "note": "the real robot's camera is the MotionPRO camera (user 11-24); intrinsics = MotionPRO camera 1 (its 1.mp4 videos), from the MotionPRO GitHub issue; pose there: optical axis ~level (2.3 deg up), 1.08 m high, ~3.4 m from the person",
+ "resolution": [
+  1280,
+  720
+ ],
+ "fx": 606.187,
+ "fy": 606.015,
+ "cx": 640.228,
+ "cy": 366.479,
+ "pitch_down_deg": 0.0,
+ "roll_deg": 0.0,
+ "tilt_note": "camera tilt of the robot setup (--cam-pitch-deg / --cam-roll-deg, or edit here); default 0 = level. It only enters BRplus' first-frame torso heading of the person (upright at the session start): on 437 upright MotionPRO frames a pitch of 5 / 10 / 20 deg changes it by median 0.03 / 0.1 / 0.4 deg, max 1.6 / 3.0 / 6.8 deg (11-25), so 0 is fine for a roughly level camera; MotionPRO camera 1 itself looks 2.3 deg up (pitch -2.3)"
+}

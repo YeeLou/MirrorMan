@@ -1,0 +1,4 @@
+[submodule "packages/unitree_cpp"]
+	path = packages/unitree_cpp
+	url = https://github.com/HansZ8/unitree_cpp
+	ignore = dirty

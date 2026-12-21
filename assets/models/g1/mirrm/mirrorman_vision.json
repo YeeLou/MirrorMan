@@ -1,0 +1,82 @@
+{
+ "model": "bp",
+ "vimo_checkpoint": "assets/vision/vimo_checkpoint.pth.tar",
+ "vimo_checkpoint_sha256": "197c333255dced98f48b67c0c2f6c630a5d1fe246fa9131f95aa4f15fb4080e0",
+ "tram_root": "third_party/tram",
+ "tram_repo": "third_party/tram (TRAM VIMO model code, MIT, with data/smpl linked to assets/vision/smpl)",
+ "crop": "BR's 256 x 256 crop (as BR's front end: YOLO person box -> square box max(h, w / 0.75) x 1.2 on the half-resolution frame) = the MotionPRO crops the training features were computed on; ImageNet normalisation",
+ "bbox_condition": "VIMO bbox_est(centre (full-resolution px), scale = extent / 200, focal, principal point): needs the camera intrinsics (MotionPRO training features: focal = image diagonal; BEDLAM: true focal; BP is insensitive to the focal, 11-23)",
+ "window": {
+  "frames": 16,
+  "causal": "the last 16 processed frames ending at the frame (first frames: clamped to the first), output at position 15"
+ },
+ "feature_layout": "[h6 1024 | motion hidden 384 | bp_condition(pose, shape) 148] (rgb2sm.brplus_head.bp_condition)",
+ "g1_head": "bp_brplus_g1_head.pt (BRplus' original G1 head with its dof readout), for the first-frame torso heading",
+ "g1_head_dof_order": [
+  "left_hip_pitch_joint",
+  "right_hip_pitch_joint",
+  "waist_yaw_joint",
+  "left_hip_roll_joint",
+  "right_hip_roll_joint",
+  "waist_roll_joint",
+  "left_hip_yaw_joint",
+  "right_hip_yaw_joint",
+  "waist_pitch_joint",
+  "left_knee_joint",
+  "right_knee_joint",
+  "left_shoulder_pitch_joint",
+  "right_shoulder_pitch_joint",
+  "left_ankle_pitch_joint",
+  "right_ankle_pitch_joint",
+  "left_shoulder_roll_joint",
+  "right_shoulder_roll_joint",
+  "left_ankle_roll_joint",
+  "right_ankle_roll_joint",
+  "left_shoulder_yaw_joint",
+  "right_shoulder_yaw_joint",
+  "left_elbow_joint",
+  "right_elbow_joint",
+  "left_wrist_roll_joint",
+  "right_wrist_roll_joint",
+  "left_wrist_pitch_joint",
+  "right_wrist_pitch_joint",
+  "left_wrist_yaw_joint",
+  "right_wrist_yaw_joint"
+ ],
+ "waist_model_index": {
+  "waist_yaw_joint": 2,
+  "waist_roll_joint": 5,
+  "waist_pitch_joint": 8
+ },
+ "robot_in_smpl": [
+  [
+   0.0,
+   1.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   1.0
+  ],
+  [
+   1.0,
+   0.0,
+   0.0
+  ]
+ ],
+ "camera_tilt": "camera -> gravity-aligned frame, roll / pitch only (training: MotionPRO fitted from the MoCap, BEDLAM from cam_ext)",
+ "yolo": "assets/vision/yolo11s.pt",
+ "yolo_note": "the BR backend's person detector (YOLO11s), box every --yolo-every processed frames",
+ "vimo_backbone_engine": "auto",
+ "vimo_backbone_engine_note": "auto: TensorRT engine of the ViT-H, built by the vision process from the loaded weights on its first start on a GPU",
+ "camera_defaults": {
+  "focal": "diagonal",
+  "principal": "centre",
+  "resolution": [
+   1280,
+   720
+  ],
+  "why": "the real robot's camera is the MotionPRO camera (Azure Kinect, 1280 x 720); MotionPRO training features used the image diagonal (1469 px; calibrated 606 px), and on MotionPRO eval the default focal matches calibrated"
+ }
+}

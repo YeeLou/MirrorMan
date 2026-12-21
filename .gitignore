@@ -1,0 +1,15 @@
+# vision weights: linked from the vision package (scripts/link_weights.sh)
+assets/vision
+third_party/tram/data/
+# runtime
+logs/
+cache/
+__pycache__/
+*.egg-info/
+*.pyc
+.pytest_cache/
+*.engine
+*.onnx
+# reserved training directory: keep only train/README.md public until training code open-source release
+/train/*
+!/train/README.md
