@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="https://yeelou.github.io/MirrorMan-web"><strong>🌐 Project Website &amp; Video Gallery</strong></a> ·
+  <a href="https://arxiv.org/abs/2612.34555"><strong>📝 arXiv (2612.34555)</strong></a> ·
   <a href="https://yeelou.github.io/MirrorMan-web/assets/MirrorMan_Paper.pdf"><strong>📄 Paper (PDF)</strong></a> ·
   <a href="docs/extending.md"><strong>🧩 Adding New Policies &amp; Tasks</strong></a> ·
   <a href="train/README.md"><strong>🏋️ Training Code (Coming Soon)</strong></a>
@@ -181,9 +182,9 @@ python scripts/run_mirrm_onboard.py --latent-host <vision_machine_IP> --latent-m
 
 ```bibtex
 @article{lu2026mirrorman,
-  title   = {MirrorMan: Closing the Loop from Monocular Video to Real-Time Humanoid Imitation},
-  author  = {Yi Lu and Tianyu Xiong and Qiu Shen and Xun Cao},
-  journal = {arXiv preprint},
+  title   = {{MirrorMan}: Closing the Loop from Monocular Video to Real-Time Humanoid Imitation},
+  author  = {Lu, Yi and Xiong, Tianyu and Shen, Qiu and Cao, Xun},
+  journal = {arXiv preprint arXiv:2612.34555},
   year    = {2026}
 }
 ```
