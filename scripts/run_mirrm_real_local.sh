@@ -39,7 +39,8 @@ if [[ ${#SHOW_ARGS[@]} -gt 0 && -z "${DISPLAY:-}" ]]; then fail "--show needs DI
 [[ -e /dev/video$CAMERA ]] || fail "camera /dev/video$CAMERA not found"
 for f in "$TRAM_ROOT/lib/models/hmr_vimo.py" "$TRAM_ROOT/data/smpl/SMPL_NEUTRAL.pkl" "$VIMO_CKPT" \
          "assets/models/g1/mirrm/mirrorman.pt" "assets/models/g1/mirrm/mirrorman_traj.pt" \
-         "assets/models/g1/mirrm/mirrorman_no_imu_fb.pt" "assets/models/g1/mirrm/bp_brplus_g1_head.pt"; do
+         "assets/models/g1/mirrm/mirrorman_no_imu_fb.pt" "assets/models/g1/mirrm/mirrorman_no_contact_fine.pt" \
+         "assets/models/g1/mirrm/bp_brplus_g1_head.pt"; do
     [[ -f "$f" ]] || fail "missing $f (did you run scripts/link_weights.sh for vision assets?)"
 done
 if ss -ltn | grep -q ":$PORT "; then fail "port $PORT is already in use"; fi
@@ -86,6 +87,7 @@ cat <<EOF
    Select = AMO locomotion (default)
    Start  = MirrorMan full (mirrorman, with onboard IMU yaw & root feedback)
    X      = MirrorMan w/o IMU feedback (mirrorman_no_imu_fb)
+   Y      = MirrorMan w/o contact, fine upper-limb & IMU feedback (mirrorman_no_contact_fine)
    A      = Shutdown / damping
 ============================================================
 EOF

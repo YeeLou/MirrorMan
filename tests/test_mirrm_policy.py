@@ -22,11 +22,19 @@ except ImportError:  # allow direct `python tests/test_mirrm_policy.py` without 
     pytest = None
 
 from robojudo.config import ASSETS_DIR
-from robojudo.config.g1.policy.g1_mirrm_policy_cfg import G1MirrorManNoImuFbPolicyCfg, G1MirrorManPolicyCfg
+from robojudo.config.g1.policy.g1_mirrm_policy_cfg import (
+    G1MirrorManNoContactFinePolicyCfg,
+    G1MirrorManNoImuFbPolicyCfg,
+    G1MirrorManPolicyCfg,
+)
 from robojudo.policy.mirrm_policy import MirrmPolicy
 
-POLICY_NAMES = ["mirrorman", "mirrorman_no_imu_fb"]
-CFGS = {"mirrorman": G1MirrorManPolicyCfg, "mirrorman_no_imu_fb": G1MirrorManNoImuFbPolicyCfg}
+POLICY_NAMES = ["mirrorman", "mirrorman_no_imu_fb", "mirrorman_no_contact_fine"]
+CFGS = {
+    "mirrorman": G1MirrorManPolicyCfg,
+    "mirrorman_no_imu_fb": G1MirrorManNoImuFbPolicyCfg,
+    "mirrorman_no_contact_fine": G1MirrorManNoContactFinePolicyCfg,
+}
 
 
 def _parametrize(*args, **kwargs):

@@ -46,7 +46,7 @@ if [[ ${#SHOW_ARGS[@]} -gt 0 && -z "${DISPLAY:-}" ]]; then fail "--show needs a 
 if [[ ${SRC_ARGS[0]} == --camera ]]; then [[ -e /dev/video$CAMERA ]] || fail "camera /dev/video$CAMERA not found (camera plugged in?)"; fi
 for f in "$TRAM_ROOT/lib/models/hmr_vimo.py" "$TRAM_ROOT/data/smpl/SMPL_NEUTRAL.pkl" "$VIMO_CKPT" \
          "assets/models/g1/mirrm/mirrorman.pt" "assets/models/g1/mirrm/mirrorman_no_imu_fb.pt" \
-         "assets/models/g1/mirrm/bp_brplus_g1_head.pt"; do
+         "assets/models/g1/mirrm/mirrorman_no_contact_fine.pt" "assets/models/g1/mirrm/bp_brplus_g1_head.pt"; do
     [[ -f "$f" ]] || fail "missing $f (weights package linked? scripts/link_weights.sh, see README)"
 done
 for p in $VISION_PORT $PORT; do

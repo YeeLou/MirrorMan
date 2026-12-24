@@ -22,7 +22,7 @@ except ImportError:  # allow direct `python tests/test_mirrm_latent_policy.py` w
 from robojudo.config import ASSETS_DIR
 from robojudo.policy.mirrm_latent_policy import ActorSplit, tail_dim_of
 
-POLICY_NAMES = ["mirrorman", "mirrorman_no_imu_fb"]
+POLICY_NAMES = ["mirrorman", "mirrorman_no_imu_fb", "mirrorman_no_contact_fine"]
 
 
 def _parametrize(*args, **kwargs):

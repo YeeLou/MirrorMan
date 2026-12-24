@@ -13,6 +13,8 @@ from robojudo.config.g1.env.g1_real_env_cfg import G1RealEnvCfg
 from robojudo.config.g1.policy import (
     G1AmoPolicyCfg,
     G1MirrorManLatentPolicyCfg,
+    G1MirrorManNoContactFineLatentPolicyCfg,
+    G1MirrorManNoContactFinePolicyCfg,
     G1MirrorManNoImuFbLatentPolicyCfg,
     G1MirrorManNoImuFbPolicyCfg,
     G1MirrorManPolicyCfg,
@@ -35,6 +37,7 @@ MAINLINE_SWITCH_SLOTS: tuple[PolicySwitchSlot, ...] = (
     PolicySwitchSlot("1", "Select", G1AmoPolicyCfg, G1AmoPolicyCfg, is_video_policy=False),
     PolicySwitchSlot("2", "Start", G1MirrorManPolicyCfg, G1MirrorManLatentPolicyCfg, is_video_policy=True),
     PolicySwitchSlot("3", "X", G1MirrorManNoImuFbPolicyCfg, G1MirrorManNoImuFbLatentPolicyCfg, is_video_policy=True),
+    PolicySwitchSlot("4", "Y", G1MirrorManNoContactFinePolicyCfg, G1MirrorManNoContactFineLatentPolicyCfg, is_video_policy=True),
 )
 
 
@@ -72,7 +75,7 @@ def _latent_policies(slots: tuple[PolicySwitchSlot, ...], latent_host: str) -> l
 
 @cfg_registry.register
 class mirrorman_switch(RlMultiPolicyPipelineCfg):
-    """MuJoCo multi-policy flow: 1 = AMO locomotion, 2 = mirrorman (full), 3 = mirrorman_no_imu_fb."""
+    """MuJoCo multi-policy flow: 1 = AMO locomotion, 2 = mirrorman (full), 3 = mirrorman_no_imu_fb, 4 = mirrorman_no_contact_fine."""
 
     robot: str = "g1"
     env: G1MujocoEnvCfg = make_g1_sim_env(G1MirrorManPolicyCfg, headless=False)
@@ -82,7 +85,7 @@ class mirrorman_switch(RlMultiPolicyPipelineCfg):
 
 @cfg_registry.register
 class mirrorman_switch_real(RlMultiPolicyPipelineCfg):
-    """Wired real Unitree G1 multi-policy switch (Select = AMO, Start = mirrorman, X = mirrorman_no_imu_fb, A = damping)."""
+    """Wired real Unitree G1 multi-policy switch (Select = AMO, Start = mirrorman, X = mirrorman_no_imu_fb, Y = mirrorman_no_contact_fine, A = damping)."""
 
     robot: str = "g1"
     env: G1RealEnvCfg = make_g1_real_env(G1MirrorManPolicyCfg, default_net_if="eth0")

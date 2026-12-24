@@ -20,20 +20,20 @@ def main():
     ap.add_argument(
         "--plan",
         default="amo:3,mirrorman:30,amo:3,mirrorman:10",
-        help="phase:seconds, ... (amo / mirrorman / mirrorman_no_imu_fb)",
+        help="phase:seconds, ... (amo / mirrorman / mirrorman_no_imu_fb / mirrorman_no_contact_fine)",
     )
     ap.add_argument("--port", type=int, default=0, help="vision port (default: the config's)")
     a = ap.parse_args()
     cfg = ConfigManager(config_name="mirrorman_switch").get_cfg()
     cfg.env.headless = True
     cfg.ctrl = []
-    for p in (cfg.policies[1], cfg.policies[2]):  # the two video policies
+    for p in cfg.policies[1:]:  # the video policies
         p.eval_ref_path = a.eval_ref
         if a.port:
             p.vision_port = a.port
     pipeline = getattr(robojudo.pipeline, cfg.pipeline_type)(cfg=cfg)
     pm = pipeline.policy_manager
-    ids = {"amo": 0, "mirrorman": 1, "mirrorman_no_imu_fb": 2}
+    ids = {"amo": 0, "mirrorman": 1, "mirrorman_no_imu_fb": 2, "mirrorman_no_contact_fine": 3}
     env = pipeline.env
     log = []
     for phase in a.plan.split(","):

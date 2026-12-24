@@ -16,19 +16,32 @@ import numpy as np
 import robojudo.pipeline
 from robojudo.config.config_manager import ConfigManager
 
-PLAN = (("amo", 0, 150), ("mirrorman", 1, 500), ("amo", 0, 150), ("mirrorman_no_imu_fb", 2, 500), ("amo", 0, 150))  # (name, policy id, control steps)
+PLAN = (
+    ("amo", 0, 150),
+    ("mirrorman", 1, 500),
+    ("amo", 0, 150),
+    ("mirrorman_no_imu_fb", 2, 500),
+    ("amo", 0, 150),
+    ("mirrorman_no_contact_fine", 3, 500),
+    ("amo", 0, 150),
+)  # (name, policy id, control steps)
 
 
 def test_switch_flow_stays_up():
     for cfg_name in ("mirrorman_switch", "mirrorman_switch_real"):
         c = ConfigManager(config_name=cfg_name).get_cfg()
         names = [type(p).__name__ for p in c.policies]
-        assert names == ["G1AmoPolicyCfg", "G1MirrorManPolicyCfg", "G1MirrorManNoImuFbPolicyCfg"], names
+        assert names == [
+            "G1AmoPolicyCfg",
+            "G1MirrorManPolicyCfg",
+            "G1MirrorManNoImuFbPolicyCfg",
+            "G1MirrorManNoContactFinePolicyCfg",
+        ], names
 
     cfg = ConfigManager(config_name="mirrorman_switch").get_cfg()
     cfg.env.headless = True
     cfg.ctrl = []
-    for i in (1, 2):
+    for i in (1, 2, 3):
         cfg.policies[i].visual_source = "replay"  # features of the recorded clip instead of the vision stream
     pipeline = getattr(robojudo.pipeline, cfg.pipeline_type)(cfg=cfg)
     pm, env = pipeline.policy_manager, pipeline.env

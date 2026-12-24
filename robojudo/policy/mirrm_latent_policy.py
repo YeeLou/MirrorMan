@@ -1,4 +1,4 @@
-"""Remote (split) version of the MirrorMan policies (mirrorman, mirrorman_no_imu_fb): the motion control runs on the robot,
+"""Remote (split) version of the MirrorMan policies (mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine): the motion control runs on the robot,
 the video processing on a GPU machine, connected by one TCP stream (wired or Wi-Fi) of visual latents. The wired version
 (MirrmPolicy + scripts/run_mirrm_vision.py) is unchanged.
 
@@ -72,7 +72,7 @@ class ActorSplit:
     def __init__(self, model, n_frames: int, feature_dim: int, proprio_dim: int = 930, history_length: int = 10, tail_dim: int = 2):
         missing = [p for p in self.PARTS if not hasattr(model, p)]
         if missing:
-            raise ValueError(f"not a MirrorMan actor (missing {missing}): the remote split supports mirrorman / mirrorman_no_imu_fb")
+            raise ValueError(f"not a MirrorMan actor (missing {missing}): the remote split supports MirrorMan policies")
         self.m, self.K, self.F, self.P, self.hist = model, n_frames, feature_dim, proprio_dim, history_length
         self.tail = tail_dim  # inputs after the window: heading (cos, sin), with root feedback [dp (2), cos, sin]
         self.h_dim = n_frames * int(model.rproj.weight.shape[0])

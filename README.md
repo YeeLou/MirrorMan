@@ -14,12 +14,13 @@
 
 **MirrorMan** is an end-to-end closed-loop framework for real-time monocular video-driven humanoid imitation on the **Unitree G1**. Instead of chaining separate open-loop pose estimation, kinematic retargeting, and tracking stages, MirrorMan maps causal visual motion features directly into the latent goal space of a frozen motion controller and optimizes executed robot motion end-to-end via analytic gradients through a learned differentiable world model, combined with asymmetric train-only plantar pressure contact supervision, fine torso-relative upper-limb refinement, and onboard causal IMU root-displacement feedback.
 
-This repository provides a clean, modular **sim-to-sim (MuJoCo)** and **sim-to-real (Unitree G1)** deployment framework—supporting both **wired** and **wireless / onboard (`G1 PC2`)** execution—retaining only the two mainline deployment policies:
+This repository provides a clean, modular **sim-to-sim (MuJoCo)** and **sim-to-real (Unitree G1)** deployment framework—supporting both **wired** and **wireless / onboard (`G1 PC2`)** execution—bundling the three Stage-III deployment policies:
 
 | Policy Name | Role | Whole-Clip MPJPE | 10-min Drift | Foot Sensors |
 | :--- | :--- | :---: | :---: | :---: |
 | **`mirrorman`** *(default, full policy)* | Closed-loop real-time policy with pressure-guided contact, fine upper-limb, flight refinement, **causal-window yaw feedback**, and **50 Hz onboard neural IMU root-displacement feedback** (`mirrorman_traj.pt`) | **29.6 mm** | **0.82 m** *(0.82–0.85 m, 3-seed)* | None |
 | **`mirrorman_no_imu_fb`** *(w/o IMU root & yaw feedback)* | Real-time policy with pressure-guided contact, fine upper-limb, and flight refinement, without onboard IMU root-displacement or window-yaw feedback | 29.5 mm | 1.13 m *(1.13–1.85 m, 3-seed)* | None |
+| **`mirrorman_no_contact_fine`** *(w/o contact, fine arm & IMU feedback)* | Real-time causal policy with flight-adaptive jump refinement, without pressure-guided contact, fine upper-limb refinement, or onboard IMU feedback | 31.4 mm | 1.93 m | None |
 
 ---
 
@@ -38,7 +39,7 @@ The codebase is organized into decoupled, auto-discovering layers so adding new 
 MirrorMan/
 ├── assets/
 │   ├── robots/g1/                 # Unitree G1 29-DoF MJCF / STL meshes
-│   ├── models/g1/                 # Policy checkpoints: mirrm/{mirrorman, mirrorman_no_imu_fb}, amo/
+│   ├── models/g1/                 # Policy checkpoints: mirrm/{mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine}, amo/
 │   └── vision/                    # Linked vision backbone weights: vimo_checkpoint.pth.tar, yolo11s.pt, smpl/
 ├── robojudo/
 │   ├── policy/                    # Policy implementations (*_policy.py auto-registered)
@@ -84,7 +85,7 @@ pip install -r requirements-vision.txt    # Vision machine only (ultralytics, ei
 
 ## Official Models, Third-Party Files & Weight Setup
 
-All **MirrorMan motion-control and onboard IMU weights** (`mirrorman.pt`, `mirrorman_traj.pt`, `mirrorman_no_imu_fb.pt`, `bp_brplus_g1_head.pt`, and `amo/*`) are **already included directly in this repository** under `assets/models/g1/`—deterministic simulation replay (`mirrorman_replay`) works immediately after `git clone` with no extra downloads.
+All **MirrorMan motion-control and onboard IMU weights** (`mirrorman.pt`, `mirrorman_traj.pt`, `mirrorman_no_imu_fb.pt`, `mirrorman_no_contact_fine.pt`, `bp_brplus_g1_head.pt`, and `amo/*`) are **already included directly in this repository** under `assets/models/g1/`—deterministic simulation replay (`mirrorman_replay`) works immediately after `git clone` with no extra downloads.
 
 For live camera or video inference (`scripts/run_mirrm_vision.py`), several **large third-party vision models, body parameter files, and hardware SDKs** exceed GitHub file limits or cannot be redistributed under their licenses:
 
@@ -114,9 +115,10 @@ Since robot-side control weights (`assets/models/g1/`) are already in this repo,
 ### 1. Deterministic Verification (No GPU or Camera Needed)
 
 ```bash
-pytest tests/                                                  # Verifies mirrorman, mirrorman_no_imu_fb, splits & MuJoCo switch
-python scripts/run_pipeline.py -c mirrorman_replay             # Headless MuJoCo replay of full mirrorman policy
-python scripts/run_pipeline.py -c mirrorman_no_imu_fb_replay   # Headless MuJoCo replay of mirrorman_no_imu_fb
+pytest tests/                                                        # Verifies all 3 policies, splits & MuJoCo switch
+python scripts/run_pipeline.py -c mirrorman_replay                   # Headless MuJoCo replay of full mirrorman policy
+python scripts/run_pipeline.py -c mirrorman_no_imu_fb_replay         # Headless MuJoCo replay of mirrorman_no_imu_fb
+python scripts/run_pipeline.py -c mirrorman_no_contact_fine_replay   # Headless MuJoCo replay of mirrorman_no_contact_fine
 ```
 
 ### 2. Real-Time MuJoCo Simulation
@@ -129,7 +131,7 @@ python scripts/run_mirrm_vision.py --video /path/to/video.mp4
 python scripts/run_pipeline.py -c mirrorman
 ```
 
-In `mirrorman_switch`: keyboard `1` = AMO standing/walking (default), `2` = full **`mirrorman`**, `3` = **`mirrorman_no_imu_fb`** (w/o IMU feedback).
+In `mirrorman_switch`: keyboard `1` = AMO standing/walking (default), `2` = full **`mirrorman`**, `3` = **`mirrorman_no_imu_fb`** (w/o IMU feedback), `4` = **`mirrorman_no_contact_fine`** (w/o contact, fine arm & IMU feedback).
 
 ### 3. Real Unitree G1 — Wired Deployment
 
@@ -159,6 +161,7 @@ python scripts/run_mirrm_onboard.py --latent-host <vision_machine_IP> --latent-m
 - **`Select`**: Default AMO locomotion (return here before ending a session)
 - **`Start`**: **MirrorMan Full (`mirrorman`)** — full closed-loop imitation with onboard IMU yaw & root feedback
 - **`X`**: **MirrorMan w/o IMU Feedback (`mirrorman_no_imu_fb`)** — imitation without onboard IMU root/yaw feedback
+- **`Y`**: **MirrorMan w/o Contact, Fine Arm & IMU Feedback (`mirrorman_no_contact_fine`)** — causal imitation with flight refinement only
 - **`A`**: Immediate shutdown / damping mode
 
 ---

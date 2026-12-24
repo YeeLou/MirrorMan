@@ -7,6 +7,8 @@ from pathlib import Path
 from .g1_amo_policy_cfg import G1AmoPolicyCfg
 from .g1_mirrm_policy_cfg import (
     G1MirrorManLatentPolicyCfg,
+    G1MirrorManNoContactFineLatentPolicyCfg,
+    G1MirrorManNoContactFinePolicyCfg,
     G1MirrorManNoImuFbLatentPolicyCfg,
     G1MirrorManNoImuFbPolicyCfg,
     G1MirrorManPolicyCfg,
@@ -18,8 +20,10 @@ __all__ = [
     "G1AmoPolicyCfg",
     "G1MirrorManPolicyCfg",
     "G1MirrorManNoImuFbPolicyCfg",
+    "G1MirrorManNoContactFinePolicyCfg",
     "G1MirrorManLatentPolicyCfg",
     "G1MirrorManNoImuFbLatentPolicyCfg",
+    "G1MirrorManNoContactFineLatentPolicyCfg",
     "make_mirrm_policy_cfgs",
     "resolve_traj_net_path",
 ]

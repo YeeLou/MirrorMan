@@ -52,6 +52,15 @@ class G1MirrorManNoImuFbPolicyCfg(MirrmPolicyCfg):
     action_clip: float | None = 20.0
 
 
+class G1MirrorManNoContactFinePolicyCfg(MirrmPolicyCfg):
+    """MirrorMan policy without pressure-guided contact, fine upper-limb, or onboard IMU feedback on Unitree G1
+    (``mirrorman_no_contact_fine``): real-time causal monocular imitation with flight-adaptive jump refinement."""
+
+    robot: str = "g1"
+    policy_name: str = "mirrorman_no_contact_fine"
+    action_clip: float | None = 20.0
+
+
 class G1MirrorManLatentPolicyCfg(G1MirrorManPolicyCfg):
     """Wireless / remote-latent split of full ``mirrorman`` (vision machine streams 1536-d visual latents +
     person displacement; G1 PC2 runs proprioception, heading, onboard ``G1ImuNetOdometry``, and frozen decoder)."""
@@ -65,6 +74,16 @@ class G1MirrorManLatentPolicyCfg(G1MirrorManPolicyCfg):
 
 class G1MirrorManNoImuFbLatentPolicyCfg(G1MirrorManNoImuFbPolicyCfg):
     """Wireless / remote-latent split of ``mirrorman_no_imu_fb``."""
+
+    policy_type: str = "MirrmLatentPolicy"
+    latent_host: str = "192.168.123.100"
+    latent_port: int = 29720
+    latent_connect_timeout_s: float = 60.0
+    latent_margin_s: float = 0.005
+
+
+class G1MirrorManNoContactFineLatentPolicyCfg(G1MirrorManNoContactFinePolicyCfg):
+    """Wireless / remote-latent split of ``mirrorman_no_contact_fine``."""
 
     policy_type: str = "MirrmLatentPolicy"
     latent_host: str = "192.168.123.100"
