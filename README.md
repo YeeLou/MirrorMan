@@ -185,9 +185,9 @@ python scripts/run_mirrm_onboard.py --latent-host <vision_machine_IP> --latent-m
 
 ```bibtex
 @article{lu2026mirrorman,
-  title   = {{MirrorMan}: Closing the Loop from Monocular Video to Real-Time Humanoid Imitation},
-  author  = {Lu, Yi and Xiong, Tianyu and Shen, Qiu and Cao, Xun},
-  journal = {arXiv preprint arXiv:2612.34555},
-  year    = {2026}
+  title={MirrorMan: Closing the Loop from Monocular Video to Real-Time Humanoid Imitation},
+  author={Lu, Yi and Xiong, Tianyu and Shen, Qiu and Cao, Xun},
+  journal={arXiv preprint arXiv:2612.34555},
+  year={2026}
 }
 ```
