@@ -14,23 +14,24 @@
 
 **MirrorMan** is an end-to-end closed-loop framework for real-time monocular video-driven humanoid imitation on the **Unitree G1**. Instead of chaining separate open-loop pose estimation, kinematic retargeting, and tracking stages, MirrorMan maps causal visual motion features directly into the latent goal space of a frozen motion controller and optimizes executed robot motion end-to-end via analytic gradients through a learned differentiable world model, combined with asymmetric train-only plantar pressure contact supervision, fine torso-relative upper-limb refinement, and onboard causal IMU root-displacement feedback.
 
-This repository provides a clean, modular **sim-to-sim (MuJoCo)** and **sim-to-real (Unitree G1)** deployment framework—supporting both **wired** and **wireless / onboard (`G1 PC2`)** execution—bundling the three Stage-III deployment policies:
+This repository provides a clean, modular **sim-to-sim (MuJoCo)** and **sim-to-real (Unitree G1)** deployment framework—supporting both **wired** and **wireless / onboard (`G1 PC2`)** execution—bundling the four deployment policies:
 
 | Policy Name | Role | Whole-Clip MPJPE | 10-min Drift | Foot Sensors |
 | :--- | :--- | :---: | :---: | :---: |
 | **`mirrorman`** *(default, full policy)* | Closed-loop real-time policy with pressure-guided contact, fine upper-limb, flight refinement, **causal-window yaw feedback**, and **50 Hz onboard neural IMU root-displacement feedback** (`mirrorman_traj.pt`) | **29.6 mm** | **0.82 m** *(0.82–0.85 m, 3-seed)* | None |
 | **`mirrorman_no_imu_fb`** *(w/o IMU root & yaw feedback)* | Real-time policy with pressure-guided contact, fine upper-limb, and flight refinement, without onboard IMU root-displacement or window-yaw feedback | 29.5 mm | 1.13 m *(1.13–1.85 m, 3-seed)* | None |
 | **`mirrorman_no_contact_fine`** *(w/o contact, fine arm & IMU feedback)* | Real-time causal policy with flight-adaptive jump refinement, without pressure-guided contact, fine upper-limb refinement, or onboard IMU feedback | 31.4 mm | 1.93 m | None |
+| **`mirrorman_mimicnow`** *(from-scratch MimicNow closed-loop)* | Sagittal-equivariant closed-loop real-time policy trained from scratch with **4-foot FK contact-gated 50 Hz neural IMU trajectory feedback** (`mirrorman_mimicnow_traj.pt`) and **causal-window yaw feedback** | 35.5 mm | **0.50 m** | None |
 
 ---
 
 ## System & Code Architecture
 
 ```text
-RGB Camera (30 fps) ──► Vision Machine (GPU, TensorRT) ───────── TCP / Wi-Fi ─────────► Robot Side (CPU, 50 Hz)
-                        YOLO11s person detector                                         MirrorMan Policy (TorchScript)
-                        Causal VIMO (ViT-H + temporal window)                           + 50 Hz Onboard IMU Root Net
-                        -> 1556-d features (wired) or 1536-d visual latents (wireless)  + Proprioception -> Joint PD Targets
+RGB Camera (30 fps) ──► Vision Machine (CUDA GPU, TensorRT) ──── TCP / Wi-Fi ────► Robot Side (Jetson Orin TensorRT GPU / CPU, 50 Hz)
+                        YOLO11s person detector                                    MirrorMan Policy (TensorRT FP32 / TorchScript)
+                        Causal VIMO (ViT-H + temporal window)                      + 50 Hz Onboard IMU Root Net (TensorRT FP32)
+                        -> 1556-d features (wired) or 1536-d latents (wireless)    + Proprioception -> Joint PD Targets
 ```
 
 The codebase is organized into decoupled, auto-discovering layers so adding new policies or new tasks requires **zero edits to core framework files** (see **[docs/extending.md](docs/extending.md)**):
@@ -39,7 +40,7 @@ The codebase is organized into decoupled, auto-discovering layers so adding new 
 MirrorMan/
 ├── assets/
 │   ├── robots/g1/                 # Unitree G1 29-DoF MJCF / STL meshes
-│   ├── models/g1/                 # Policy checkpoints: mirrm/{mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine}, amo/
+│   ├── models/g1/                 # Policy checkpoints: mirrm/{mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine, mirrorman_mimicnow}, amo/
 │   └── vision/                    # Linked vision backbone weights: vimo_checkpoint.pth.tar, yolo11s.pt, smpl/
 ├── robojudo/
 │   ├── policy/                    # Policy implementations (*_policy.py auto-registered)
@@ -48,7 +49,9 @@ MirrorMan/
 │   │   ├── mirrm_root.py          # Start-aligned closed-loop root-displacement feedback
 │   │   └── amo_policy.py          # Default standing/walking safety policy
 │   ├── environment/               # MuJoCo sim & UnitreeCppEnv / UnitreeEnv hardware interfaces
-│   ├── tools/imu_net_odometry.py  # 50 Hz causal neural IMU trajectory estimator with quiet-stance gate
+│   ├── tools/
+│   │   ├── imu_net_odometry.py    # 50 Hz causal neural IMU trajectory estimator (multi-model hot-switch)
+│   │   └── trt_runtime.py         # Zero-dependency C++/Python TensorRT GPU runtime (Jetson Orin & x86_64)
 │   ├── pipeline/                  # 50 Hz single-policy & multi-policy execution loops
 │   └── config/g1/
 │       ├── policy/                # Policy configs & make_mirrm_policy_cfgs() factory (auto-discovered)
@@ -85,7 +88,7 @@ pip install -r requirements-vision.txt    # Vision machine only (ultralytics, ei
 
 ## Official Models, Third-Party Files & Weight Setup
 
-All **MirrorMan motion-control and onboard IMU weights** (`mirrorman.pt`, `mirrorman_traj.pt`, `mirrorman_no_imu_fb.pt`, `mirrorman_no_contact_fine.pt`, `bp_brplus_g1_head.pt`, and `amo/*`) are **already included directly in this repository** under `assets/models/g1/`—deterministic simulation replay (`mirrorman_replay`) works immediately after `git clone` with no extra downloads.
+All **MirrorMan motion-control and onboard IMU weights** (`mirrorman.pt`, `mirrorman_traj.pt`, `mirrorman_no_imu_fb.pt`, `mirrorman_no_contact_fine.pt`, `mirrorman_mimicnow.pt`, `mirrorman_mimicnow_traj.pt`, `bp_brplus_g1_head.pt`, and `amo/*`) are **already included directly in this repository** under `assets/models/g1/`—deterministic simulation replay (`mirrorman_replay`) works immediately after `git clone` with no extra downloads.
 
 For live camera or video inference (`scripts/run_mirrm_vision.py`), several **large third-party vision models, body parameter files, and hardware SDKs** exceed GitHub file limits or cannot be redistributed under their licenses:
 
@@ -115,10 +118,11 @@ Since robot-side control weights (`assets/models/g1/`) are already in this repo,
 ### 1. Deterministic Verification (No GPU or Camera Needed)
 
 ```bash
-pytest tests/                                                        # Verifies all 3 policies, splits & MuJoCo switch
+pytest tests/                                                        # Verifies all 4 policies, splits & MuJoCo switch
 python scripts/run_pipeline.py -c mirrorman_replay                   # Headless MuJoCo replay of full mirrorman policy
 python scripts/run_pipeline.py -c mirrorman_no_imu_fb_replay         # Headless MuJoCo replay of mirrorman_no_imu_fb
 python scripts/run_pipeline.py -c mirrorman_no_contact_fine_replay   # Headless MuJoCo replay of mirrorman_no_contact_fine
+python scripts/run_pipeline.py -c mirrorman_mimicnow_replay          # Headless MuJoCo replay of mirrorman_mimicnow
 ```
 
 ### 2. Real-Time MuJoCo Simulation
@@ -131,7 +135,7 @@ python scripts/run_mirrm_vision.py --video /path/to/video.mp4
 python scripts/run_pipeline.py -c mirrorman
 ```
 
-In `mirrorman_switch`: keyboard `1` = AMO standing/walking (default), `2` = full **`mirrorman`**, `3` = **`mirrorman_no_imu_fb`** (w/o IMU feedback), `4` = **`mirrorman_no_contact_fine`** (w/o contact, fine arm & IMU feedback).
+In `mirrorman_switch`: keyboard `1` = AMO standing/walking (default), `2` = full **`mirrorman`**, `3` = **`mirrorman_no_imu_fb`** (w/o IMU feedback), `4` = **`mirrorman_no_contact_fine`** (w/o contact, fine arm & IMU feedback), `5` = **`mirrorman_mimicnow`** (from-scratch MimicNow closed-loop).
 
 ### 3. Real Unitree G1 — Wired Deployment
 
@@ -162,7 +166,43 @@ python scripts/run_mirrm_onboard.py --latent-host <vision_machine_IP> --latent-m
 - **`Start`**: **MirrorMan Full (`mirrorman`)** — full closed-loop imitation with onboard IMU yaw & root feedback
 - **`X`**: **MirrorMan w/o IMU Feedback (`mirrorman_no_imu_fb`)** — imitation without onboard IMU root/yaw feedback
 - **`Y`**: **MirrorMan w/o Contact, Fine Arm & IMU Feedback (`mirrorman_no_contact_fine`)** — causal imitation with flight refinement only
+- **`B`**: **MirrorMan-MimicNow (`mirrorman_mimicnow`)** — from-scratch closed-loop imitation with 4-foot contact neural IMU & window-yaw feedback
 - **`A`**: Immediate shutdown / damping mode
+
+---
+
+## GPU & TensorRT Acceleration
+
+MirrorMan accelerates both the **30 fps vision front-end** and the **50 Hz onboard robot control loop** on GPU via TensorRT:
+
+### 1. Vision Machine (`x86_64` CUDA GPU)
+
+- **ViT-H Backbone (`--vimo-trt auto`, enabled by default):** When `tensorrt` is installed in the vision environment (`requirements-vision.txt`), `scripts/run_mirrm_vision.py` automatically compiles and caches an FP16 TensorRT engine for VIMO's ViT-H backbone on first launch (falling back seamlessly to PyTorch FP16 if TensorRT is absent).
+- **VIMO 16-Frame Temporal Window (`--vimo-temporal-trt` / `VIMO_TEMPORAL_TRT`):** Uses a PyTorch CUDA Graph by default (`none`). On laptop or mid-range GPUs, set `VIMO_TEMPORAL_TRT=auto` (requires `onnx`, `onnxruntime`, `onnxconverter-common` in `requirements-vision.txt`) to compile the temporal transformer into an FP16 TensorRT engine as well.
+- **YOLO11s Detector (`YOLO_TRT`):** Optionally export an FP16 TensorRT engine via `python scripts/export_yolo_trt.py` and pass `YOLO_TRT=assets/vision/yolo11s.engine` (or `--yolo assets/vision/yolo11s.engine`).
+- **Wireless Latent Encoder (`scripts/run_mirrm_latent_server.py`):** Runs `ActorSplit.encode` for all discovered `assets/models/g1/mirrm/*.pt` policies on CUDA GPU (`--device cuda`, default when CUDA is available).
+
+### 2. Robot Side — Unitree G1 Onboard PC (`G1 PC2`, Jetson Orin NX)
+
+On Unitree G1's internal computer (`G1 PC2`, Jetson Orin NX 16 GB, JetPack 6 / L4T R36.x), Python 3.11 Conda environments typically install CPU-only `aarch64` PyTorch wheels (`torch.cuda.is_available() == False`), and running closed-loop policies (`mirrorman_mimicnow` + 50 Hz `G1ImuNetOdometry` + 29-DoF FK) purely on ARM CPU can exceed the `20.0 ms` (50 Hz) real-time budget (`~25.6 ms/step`).
+
+`robojudo/tools/trt_runtime.py` eliminates onboard CPU bottlenecks automatically with **zero extra Python packages**:
+
+- **Zero-Dependency Native C++ TensorRT Bridge:** On `aarch64` (`G1 PC2`), MirrorMan auto-compiles a tiny C++17 shared library (`libtrt_runner.so`) once against JetPack's pre-installed `/usr/local/cuda` + `libnvinfer` / `libnvonnxparser` and loads it via `ctypes`—accelerating `AMOPolicy`, `MirrmPolicy`, `MirrmLatentPolicy`, and `G1ImuNetOdometry` on the Jetson Orin GPU even when Conda PyTorch is CPU-only.
+- **Strict IEEE-FP32 Precision (`TF32` off, `FP16` off):** All robot-side control and IMU odometry engines use strict IEEE-FP32 (`< 1e-5` max action difference vs PyTorch FP32) and are cached by weight SHA-256 + device tag under `~/.cache/rgb2sm/` (first build takes ~30–60 s once; subsequent launches load in `< 1 s`).
+- **Recommended Jetson Orin Real-Time Clock Lock (before wireless runs on `G1 PC2`):**
+  ```bash
+  sudo nvpmodel -m 0 && sudo jetson_clocks
+  python -c "from robojudo.tools.trt_runtime import should_use_trt, trt_device_tag; print(should_use_trt(), trt_device_tag())"
+  ```
+- **Verified 50 Hz (`20.0 ms` budget) Onboard Performance on `G1 PC2` (`trt100300_Orin`, `MAXN`):** `5.3–5.7 ms` mean full control step (`P99 <= 8.2 ms`, **`0` wireless frame drops** across `amo`, `mirrorman`, `mirrorman_no_imu_fb`, `mirrorman_no_contact_fine`, and `mirrorman_mimicnow`).
+- **Environment Controls:**
+
+| Variable / Flag | Default | Description |
+| :--- | :--- | :--- |
+| `MIRRORMAN_TRT` | `auto` | `auto`: enabled automatically on `aarch64` (`G1 PC2`) or when `--device cuda` is set; `1`: force TensorRT GPU on `x86_64` too; `0` / `cpu`: force pure CPU PyTorch |
+| `MIRRORMAN_CACHE` | `~/.cache/rgb2sm` | Directory storing compiled `libtrt_runner.so` and `*.engine` plans |
+| `--device cuda` | `cpu` | CLI flag on `scripts/run_pipeline.py` / `scripts/run_mirrm_onboard.py` to enable GPU / TensorRT on `x86_64` hosts |
 
 ---
 

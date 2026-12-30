@@ -22,7 +22,13 @@ class Pipeline(ABC):
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
         else:
             self.device = cfg.device
-        logger.info(f"Using device: {self.device}")
+        from robojudo.tools.trt_runtime import should_use_trt, trt_device_tag
+
+        trt_tag = trt_device_tag() if should_use_trt(self.device) else None
+        if trt_tag:
+            logger.info(f"Using device: {self.device} (TensorRT GPU active: {trt_tag})")
+        else:
+            logger.info(f"Using device: {self.device}")
 
         if self.cfg.debug.log_obs:
             self.debug_logger = DebugLogger(run_cfg=cfg)

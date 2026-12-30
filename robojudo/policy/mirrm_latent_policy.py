@@ -1,4 +1,4 @@
-"""Remote (split) version of the MirrorMan policies (mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine): the motion control runs on the robot,
+"""Remote (split) version of the MirrorMan policies (mirrorman, mirrorman_no_imu_fb, mirrorman_no_contact_fine, mirrorman_mimicnow): the motion control runs on the robot,
 the video processing on a GPU machine, connected by one TCP stream (wired or Wi-Fi) of visual latents. The wired version
 (MirrmPolicy + scripts/run_mirrm_vision.py) is unchanged.
 
@@ -42,6 +42,7 @@ import torch
 from robojudo.policy import policy_registry
 from robojudo.policy.mirrm_policy import MirrmPolicy
 from robojudo.policy.mirrm_root import ROOT, unpack_root
+from robojudo.tools.trt_runtime import TRTRunner, build_or_load_trt_runner, should_use_trt, trt_device_tag
 
 logger = logging.getLogger(__name__)
 
@@ -62,20 +63,103 @@ def policy_sha(path: str) -> str:
     return h.hexdigest()[:16]
 
 
+class _ActFromHExport(torch.nn.Module):
+    def __init__(self, m):
+        super().__init__()
+        self.m = m
+
+    def forward(self, proprio: torch.Tensor, h: torch.Tensor, tail: torch.Tensor) -> torch.Tensor:
+        return self.m.act_from_h(proprio, h, tail)
+
+
+class _ActLegacyExport(torch.nn.Module):
+    def __init__(self, m, hist: int):
+        super().__init__()
+        self.m = m
+        self.hist = int(hist)
+
+    def forward(self, proprio: torch.Tensor, h: torch.Tensor, tail: torch.Tensor) -> torch.Tensor:
+        o = proprio[:, self.m.idx].reshape(-1, self.hist, proprio.shape[1] // self.hist)
+        p = self.m.prop(torch.flatten((o - self.m.mean) / self.m.std, -2))
+        z = torch.tanh(self.m.rmlp(torch.cat([h, tail], -1)))
+        return self.m.dec(torch.cat([z, p], -1))
+
+
 class ActorSplit:
-    """Encoder / actor split of an exported MirrorMan actor (TorchScript with head, rnorm, rproj, rmlp, prop, dec, idx, mean, std).
+    """Encoder / actor split of an exported MirrorMan actor (TorchScript with head, rnorm, rproj, and either act_from_h or rmlp/prop/dec/idx/mean/std).
     encode: window (B, K * F) -> h (B, K * 256) [vision machine]; act: (proprio (B, 930), h, heading (B, 2)) -> raw action
     [robot]. act(encode(window)) is the exported forward (check())."""
 
     PARTS = ("head", "rnorm", "rproj", "rmlp", "prop", "dec", "idx", "mean", "std")
+    SPLIT_PARTS = ("head", "rnorm", "rproj")
 
     def __init__(self, model, n_frames: int, feature_dim: int, proprio_dim: int = 930, history_length: int = 10, tail_dim: int = 2):
-        missing = [p for p in self.PARTS if not hasattr(model, p)]
+        req = self.SPLIT_PARTS if hasattr(model, "act_from_h") else self.PARTS
+        missing = [p for p in req if not hasattr(model, p)]
         if missing:
             raise ValueError(f"not a MirrorMan actor (missing {missing}): the remote split supports MirrorMan policies")
         self.m, self.K, self.F, self.P, self.hist = model, n_frames, feature_dim, proprio_dim, history_length
         self.tail = tail_dim  # inputs after the window: heading (cos, sin), with root feedback [dp (2), cos, sin]
         self.h_dim = n_frames * int(model.rproj.weight.shape[0])
+        self.trt_runner: TRTRunner | None = None
+
+    def enable_trt(self, policy_name: str, sha: str) -> bool:
+        """Build or load a cached IEEE-FP32 TensorRT GPU engine for the robot-side actor branch."""
+        if self.trt_runner is not None:
+            return True
+
+        def _export_onnx(onnx_path: Path) -> None:
+            dev = self.m.rproj.weight.device
+            if dev.type != "cpu":
+                self.m.cpu()
+            try:
+                wrapper = _ActFromHExport(self.m) if hasattr(self.m, "act_from_h") else _ActLegacyExport(self.m, self.hist)
+                mod = torch.jit.script(wrapper).eval()
+                dummy = (torch.zeros(1, self.P), torch.zeros(1, self.h_dim), torch.zeros(1, self.tail))
+                torch.onnx.export(
+                    mod,
+                    dummy,
+                    str(onnx_path),
+                    input_names=["proprio", "h", "tail"],
+                    output_names=["raw_action"],
+                    opset_version=17,
+                    dynamo=False,
+                )
+            finally:
+                if dev.type != "cpu":
+                    self.m.to(dev)
+
+        probe = self.act(torch.zeros(1, self.P), torch.zeros(1, self.h_dim), torch.zeros(1, self.tail))
+        act_dim = int(probe.shape[-1])
+        runner = build_or_load_trt_runner(
+            cache_prefix=f"bp_act_{policy_name}",
+            weights_sha=sha,
+            export_onnx_fn=_export_onnx,
+            output_shapes={"raw_action": (1, act_dim)},
+            fp16=False,
+        )
+        if runner is None:
+            return False
+
+        p_np = np.zeros((1, self.P), dtype=np.float32)
+        h_np = np.zeros((1, self.h_dim), dtype=np.float32)
+        t_np = np.zeros((1, self.tail), dtype=np.float32)
+        t_np[0, -2] = 1.0
+        ref = self.act(torch.from_numpy(p_np), torch.from_numpy(h_np), torch.from_numpy(t_np)).cpu().numpy()
+        for _ in range(3):
+            out = runner.run({"proprio": p_np, "h": h_np, "tail": t_np})["raw_action"]
+        err = float(np.abs(out - ref).max())
+        if not (np.all(np.isfinite(out)) and err < 1e-3):
+            logger.warning(f"[MirrorMan-latent] {policy_name}: TensorRT parity check failed (max |da|={err:.2e}); using CPU")
+            runner.close()
+            return False
+        self.trt_runner = runner
+        logger.info(f"[MirrorMan-latent] {policy_name}: TensorRT GPU actor active ({trt_device_tag()}, max |d action| {err:.1e})")
+        return True
+
+    def act_np(self, proprio: np.ndarray, h: np.ndarray, tail: np.ndarray) -> np.ndarray:
+        assert self.trt_runner is not None
+        return self.trt_runner.run({"proprio": proprio, "h": h, "tail": tail})["raw_action"][0]
 
     @torch.no_grad()
     def encode(self, window: torch.Tensor) -> torch.Tensor:
@@ -84,8 +168,10 @@ class ActorSplit:
 
     @torch.no_grad()
     def act(self, proprio: torch.Tensor, h: torch.Tensor, heading: torch.Tensor) -> torch.Tensor:
-        """heading: the inputs after the window ((cos, sin), or [dp, cos, sin] with root feedback), as the exported forward."""
+        """heading: the inputs after the window ((cos, sin), or [yaw_fb, dp, cos, sin] with feedback), as the exported forward."""
         m = self.m
+        if hasattr(m, "act_from_h"):
+            return m.act_from_h(proprio, h, heading)
         o = proprio[:, m.idx].reshape(-1, self.hist, proprio.shape[1] // self.hist)
         p = m.prop(torch.flatten((o - m.mean) / m.std, -2))
         z = torch.tanh(m.rmlp(torch.cat([h, heading], -1)))
@@ -95,11 +181,21 @@ class ActorSplit:
     def check(self, n: int = 8, tol: float = 1e-4) -> float:
         """act(encode(window)) vs the exported forward on random inputs; raises if they differ."""
         g = torch.Generator().manual_seed(0)
-        x = torch.randn(n, self.P + self.K * self.F + self.tail, generator=g).to(self.m.rproj.weight.device)
-        x[:, -2:] = torch.nn.functional.normalize(x[:, -2:], dim=-1)
-        full = self.m(x)
-        split = self.act(x[:, : self.P], self.encode(x[:, self.P : -self.tail]), x[:, -self.tail :])
-        err = float((full - split).abs().max())
+        dev = self.m.rproj.weight.device
+        # Traced leg_fk carries a CPU zero-buffer constant, so run the parity check on CPU and restore dev afterwards.
+        check_on_cpu = hasattr(self.m, "leg_fk") and dev.type != "cpu"
+        if check_on_cpu:
+            self.m.cpu()
+        try:
+            run_dev = torch.device("cpu") if check_on_cpu else dev
+            x = torch.randn(n, self.P + self.K * self.F + self.tail, generator=g).to(run_dev)
+            x[:, -2:] = torch.nn.functional.normalize(x[:, -2:], dim=-1)
+            full = self.m(x)
+            split = self.act(x[:, : self.P], self.encode(x[:, self.P : -self.tail]), x[:, -self.tail :])
+            err = float((full - split).abs().max())
+        finally:
+            if check_on_cpu:
+                self.m.to(dev)
         if not err < tol:
             raise RuntimeError(f"actor split differs from the exported actor: max |d action| {err:.2e}")
         return err
@@ -333,6 +429,10 @@ class MirrmLatentPolicy(MirrmPolicy):
             err = self.split.check()
             logger.info(f"[MirrorMan-latent] {c.policy_name}: split actor checked (max |d action| {err:.1e}), h {self.split.h_dim}")
             self.sha = policy_sha(c.policy_file)
+            if should_use_trt(self.device):
+                self.split.enable_trt(c.policy_name, self.sha)
+            else:
+                self.split.act(torch.zeros(1, self.split.P), torch.zeros(1, self.split.h_dim), torch.zeros(1, self.split.tail))
             self._win_cache = (None, None)
         return LatentSource(c.latent_host, c.latent_port, c.latent_connect_timeout_s, c.policy_name, self.sha, self.split.h_dim,
                             getattr(c, "latent_margin_s", 0.005), root=self.root_fb is not None, yaw_fb_k=self.yaw_fb_k)
@@ -358,8 +458,12 @@ class MirrmLatentPolicy(MirrmPolicy):
             self.last_action = np.zeros(self.num_actions)
             return self.last_action * self.action_scales
         P, H = self.split.P, self.split.h_dim
-        x = torch.from_numpy(obs).unsqueeze(0).to(self.device)
-        a = self.split.act(x[:, :P], x[:, P : P + H], x[:, P + H :]).cpu().numpy().squeeze(0)
+        if self.split.trt_runner is not None:
+            x_np = np.ascontiguousarray(obs, dtype=np.float32)[None]
+            a = self.split.act_np(x_np[:, :P], x_np[:, P : P + H], x_np[:, P + H :])
+        else:
+            x = torch.from_numpy(obs).unsqueeze(0).to(self.device)
+            a = self.split.act(x[:, :P], x[:, P : P + H], x[:, P + H :]).cpu().numpy().squeeze(0)
         a = np.nan_to_num(a)
         if self.action_clip is not None:
             a = np.clip(a, -self.action_clip, self.action_clip)

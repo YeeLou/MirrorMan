@@ -55,9 +55,29 @@ Run the policy directly **on the robot**.
 1. Clone our repository and setup the environment on the robot’s onboard computer: see [Basic Setup](../README.md#🛠️Easy-Setup).
 2. check [🛠️SDK Installation](#️sdk-installation) for Unitree SDK setup.
 
-Since the G1 has limited computing resources, you need to run `UnitreeCppEnv`. 
+Since the G1 has limited ARM CPU resources, onboard deployment uses `UnitreeCppEnv` (`net_if="enP8p1s0"` by default on `*_onboard` tasks) together with automatic Jetson Orin TensorRT GPU acceleration (`robojudo/tools/trt_runtime.py`).
 
-Usually, the robot's network interface is `eth0` (for G1). You don't need to modify the config. If you find it doesn't work. see [network configuration](#network-configuration) for help
+### ⚡ Onboard Jetson Orin (`G1 PC2`) GPU Acceleration & Real-Time Setup
+
+Unitree G1's onboard computer (`G1 PC2`, Jetson Orin NX, JetPack 6) ships with system CUDA (`/usr/local/cuda`) and TensorRT C++ libraries (`libnvinfer.so`, `libnvonnxparser.so`, `NvInfer.h`), even when your Python 3.11 Conda environment uses CPU-only PyTorch wheels.
+
+1. **Lock Jetson Orin power mode and clocks** before real-robot runs to prevent DVFS frequency scaling spikes:
+   ```bash
+   sudo nvpmodel -m 0
+   sudo jetson_clocks
+   ```
+2. **Verify automatic TensorRT GPU detection** (no `pip install tensorrt` or CUDA PyTorch wheel required on `G1 PC2`):
+   ```bash
+   python -c "from robojudo.tools.trt_runtime import should_use_trt, trt_device_tag; print(should_use_trt(), trt_device_tag())"
+   # Expected on G1 PC2: True trt100300_Orin
+   ```
+3. **First launch engine caching:** On the very first launch of `python scripts/run_mirrm_onboard.py --latent-host <vision_ip> --latent-margin-ms 30`, `trt_runtime.py` compiles `libtrt_runner.so` and builds IEEE-FP32 `.engine` files for `AMOPolicy`, all active `MirrmLatentPolicy` slots, and the 50 Hz `G1ImuNetOdometry` networks (`mirrorman_traj.pt`, `mirrorman_mimicnow_traj.pt`) into `~/.cache/rgb2sm/` (~30–60 s one-time startup; `< 1 s` on all subsequent runs).
+   - Startup logs confirm GPU execution with:
+     `Using device: cpu (TensorRT GPU active: trt100300_Orin)`
+   - Full 50 Hz (`20.0 ms` budget) onboard step time stays at **`~5.3–5.7 ms`** (`0` frame drops).
+   - Optional overrides: set `MIRRORMAN_TRT=0` to force pure CPU fallback, or `MIRRORMAN_CACHE=/custom/dir` to relocate the engine cache.
+
+Usually, the onboard low-level DDS network interface on `G1 PC2` is `enP8p1s0` (already configured on all `*_onboard` tasks, overridable via `--net-if <iface>` or `MIRRORMAN_NET_IF=<iface>`). For external wired Ethernet laptops (`*_real` tasks), see [network configuration](#network-configuration) below.
 
 ## Deploy from Your Computer
 

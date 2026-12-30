@@ -5,7 +5,12 @@ import torch
 
 from robojudo.policy import Policy, policy_registry
 from robojudo.policy.policy_cfgs import AMOPolicyCfg
+from robojudo.tools.trt_runtime import TRTRunner, build_or_load_trt_runner, file_sha16, should_use_trt, trt_device_tag
 from robojudo.utils.util_func import command_remap, quatToEuler
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 @policy_registry.register
@@ -78,6 +83,63 @@ class AMOPolicy(Policy):
 
         self.adapter_input = torch.zeros((1, 8 + 4), device=self.device, dtype=torch.float32)
         self.adapter_output = torch.zeros((1, 15), device=self.device, dtype=torch.float32)
+        self.input_mean_np = self.input_mean.detach().cpu().numpy().astype(np.float32)
+        self.input_std_np = self.input_std.detach().cpu().numpy().astype(np.float32)
+        self.output_mean_np = self.output_mean.detach().cpu().numpy().astype(np.float32)
+        self.output_std_np = self.output_std.detach().cpu().numpy().astype(np.float32)
+
+        self._trt_adapter: TRTRunner | None = None
+        self._trt_model: TRTRunner | None = None
+        if should_use_trt(self.device):
+            obs_dim = self.n_proprio + len(self.demo_obs_template) + self.n_priv + self.history_len * self.n_proprio
+            ext_dim = self.extra_history_len * self.n_proprio
+            self._trt_adapter = build_or_load_trt_runner(
+                cache_prefix="amo_adapter",
+                weights_sha=file_sha16(self.cfg_policy.policy_adapter_file),
+                export_onnx_fn=lambda op: torch.onnx.export(
+                    self.adapter,
+                    (torch.zeros(1, 12, device=self.device),),
+                    str(op),
+                    input_names=["x"],
+                    output_names=["y"],
+                    opset_version=17,
+                    dynamo=False,
+                ),
+                output_shapes={"y": (1, 15)},
+                fp16=False,
+            )
+            self._trt_model = build_or_load_trt_runner(
+                cache_prefix="amo_policy",
+                weights_sha=file_sha16(self.cfg_policy.policy_file),
+                export_onnx_fn=lambda op: torch.onnx.export(
+                    self.model,
+                    (torch.zeros(1, obs_dim, device=self.device), torch.zeros(1, ext_dim, device=self.device)),
+                    str(op),
+                    input_names=["obs", "extra_hist"],
+                    output_names=["raw_action"],
+                    opset_version=17,
+                    dynamo=False,
+                ),
+                output_shapes={"raw_action": (1, self.num_actions)},
+                fp16=False,
+            )
+            if self._trt_adapter is not None and self._trt_model is not None:
+                for _ in range(3):
+                    self._trt_adapter.run({"x": np.zeros((1, 12), dtype=np.float32)})
+                    self._trt_model.run(
+                        {
+                            "obs": np.zeros((1, obs_dim), dtype=np.float32),
+                            "extra_hist": np.zeros((1, ext_dim), dtype=np.float32),
+                        }
+                    )
+                logger.info(f"[AMOPolicy] TensorRT GPU active ({trt_device_tag()})")
+            else:
+                if self._trt_adapter is not None:
+                    self._trt_adapter.close()
+                if self._trt_model is not None:
+                    self._trt_model.close()
+                self._trt_adapter = None
+                self._trt_model = None
 
         self.reset()
 
@@ -145,11 +207,15 @@ class AMOPolicy(Policy):
         self.adapter_input[2] = self.cmd[5]
         self.adapter_input[3] = self.cmd[6]
 
-        self.adapter_input = torch.tensor(self.adapter_input).to(self.device, dtype=torch.float32).unsqueeze(0)
-
-        self.adapter_input = (self.adapter_input - self.input_mean) / (self.input_std + 1e-8)
-        self.adapter_output = self.adapter(self.adapter_input.view(1, -1))
-        self.adapter_output = self.adapter_output * self.output_std + self.output_mean
+        if self._trt_adapter is not None:
+            ad_in = ((self.adapter_input.astype(np.float32)[None] - self.input_mean_np) / (self.input_std_np + 1e-8)).reshape(1, 12)
+            ad_out_np = (self._trt_adapter.run({"x": ad_in})["y"] * self.output_std_np + self.output_mean_np).squeeze()
+        else:
+            self.adapter_input = torch.tensor(self.adapter_input).to(self.device, dtype=torch.float32).unsqueeze(0)
+            self.adapter_input = (self.adapter_input - self.input_mean) / (self.input_std + 1e-8)
+            self.adapter_output = self.adapter(self.adapter_input.view(1, -1))
+            self.adapter_output = self.adapter_output * self.output_std + self.output_mean
+            ad_out_np = self.adapter_output.cpu().numpy().squeeze()
 
         last_action_full = np.concatenate(
             [self.last_action, (dof_pos - self.default_dof_pos)[-self._n_demo_dof :] / self.action_scale]
@@ -163,7 +229,7 @@ class AMOPolicy(Policy):
                 dof_vel * self.scales_dof_vel,
                 last_action_full,
                 gait_obs,
-                self.adapter_output.cpu().numpy().squeeze(),
+                ad_out_np,
             ]
         )
         obs_priv = np.zeros((self.n_priv,))
@@ -196,14 +262,19 @@ class AMOPolicy(Policy):
         return np.concatenate((obs_prop, obs_demo, obs_priv, obs_hist)), extras
 
     def get_action(self, obs):
-        obs_tensor = torch.from_numpy(obs).float().unsqueeze(0).to(self.device)
-        with torch.no_grad():
-            extra_hist = (
-                torch.tensor(np.array(self.extra_history_buf).flatten().copy(), dtype=torch.float)
-                .view(1, -1)
-                .to(self.device)
-            )
-            raw_action = self.model(obs_tensor, extra_hist).cpu().numpy().squeeze()
+        if self._trt_model is not None:
+            obs_np = np.ascontiguousarray(obs, dtype=np.float32).reshape(1, -1)
+            extra_np = np.ascontiguousarray(np.array(self.extra_history_buf, dtype=np.float32).reshape(1, -1))
+            raw_action = self._trt_model.run({"obs": obs_np, "extra_hist": extra_np})["raw_action"].squeeze()
+        else:
+            obs_tensor = torch.from_numpy(obs).float().unsqueeze(0).to(self.device)
+            with torch.no_grad():
+                extra_hist = (
+                    torch.tensor(np.array(self.extra_history_buf).flatten().copy(), dtype=torch.float)
+                    .view(1, -1)
+                    .to(self.device)
+                )
+                raw_action = self.model(obs_tensor, extra_hist).cpu().numpy().squeeze()
 
         raw_action = np.clip(raw_action, -40.0, 40.0)
         self.last_action = raw_action.copy()

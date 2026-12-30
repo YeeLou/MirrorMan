@@ -20,7 +20,7 @@ def main():
     ap.add_argument(
         "--plan",
         default="amo:3,mirrorman:30,amo:3,mirrorman:10",
-        help="phase:seconds, ... (amo / mirrorman / mirrorman_no_imu_fb / mirrorman_no_contact_fine)",
+        help="phase:seconds, ... (amo / mirrorman / mirrorman_no_imu_fb / mirrorman_no_contact_fine / mirrorman_mimicnow)",
     )
     ap.add_argument("--port", type=int, default=0, help="vision port (default: the config's)")
     a = ap.parse_args()
@@ -33,7 +33,13 @@ def main():
             p.vision_port = a.port
     pipeline = getattr(robojudo.pipeline, cfg.pipeline_type)(cfg=cfg)
     pm = pipeline.policy_manager
-    ids = {"amo": 0, "mirrorman": 1, "mirrorman_no_imu_fb": 2, "mirrorman_no_contact_fine": 3}
+    ids = {
+        "amo": 0,
+        "mirrorman": 1,
+        "mirrorman_no_imu_fb": 2,
+        "mirrorman_no_contact_fine": 3,
+        "mirrorman_mimicnow": 4,
+    }
     env = pipeline.env
     log = []
     for phase in a.plan.split(","):

@@ -6,7 +6,13 @@ os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 import argparse
 import logging
+from pathlib import Path
+import sys
 import time
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import robojudo.pipeline
 from robojudo.config.config_manager import ConfigManager
@@ -25,6 +31,12 @@ def parse_args():
         default="g1",
         help="Name of the config class to use",
     )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="",
+        help="Optional execution device override ('cpu', 'cuda', or 'auto'; onboard Jetson Orin enables TensorRT GPU automatically)",
+    )
     args = parser.parse_args()
     return args
 
@@ -35,6 +47,8 @@ def main():
     config_manager = ConfigManager(config_name=args.config)
 
     cfg: RlPipelineCfg = config_manager.get_cfg()
+    if args.device:
+        cfg.device = args.device
 
     pipeline_type = cfg.pipeline_type
 

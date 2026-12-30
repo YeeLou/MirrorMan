@@ -50,10 +50,13 @@ def main():
                     help="jitter margin of the robot's step clock (default: the config's 5 ms; wireless: ~30 ms). The imitation delay "
                          "grows by the same amount; late latents (beyond the margin) make the robot hold the previous one")
     ap.add_argument("--net-if", default="", help="network interface of the robot's low-level DDS (G1 PC2: enP8p1s0)")
+    ap.add_argument("--device", default="", help="optional device override (onboard Jetson Orin enables TensorRT GPU automatically; set MIRRORMAN_TRT=0 to force CPU)")
     a = ap.parse_args()
     if Path(robojudo.__file__).resolve().parents[1] != ROOT:
         raise RuntimeError(f"imported robojudo from {robojudo.__file__}, expected {ROOT}")
     cfg = ConfigManager(config_name=a.config).get_cfg()
+    if a.device:
+        cfg.device = a.device
     pols = cfg.policies if getattr(cfg, "policies", None) else [cfg.policy]
     remote = [p for p in pols if hasattr(p, "latent_host")]
     for p in remote:

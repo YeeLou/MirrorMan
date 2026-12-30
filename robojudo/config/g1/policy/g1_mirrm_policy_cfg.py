@@ -61,6 +61,18 @@ class G1MirrorManNoContactFinePolicyCfg(MirrmPolicyCfg):
     action_clip: float | None = 20.0
 
 
+class G1MirrorManMimicNowPolicyCfg(MirrmPolicyCfg):
+    """MirrorMan-MimicNow closed-loop policy on Unitree G1 (``mirrorman_mimicnow``): from-scratch sagittal-equivariant
+    policy with 4-foot FK contact-gated 50 Hz onboard neural IMU trajectory estimator (``mirrorman_mimicnow_traj.pt``)
+    and causal-window yaw feedback."""
+
+    robot: str = "g1"
+    policy_name: str = "mirrorman_mimicnow"
+    action_clip: float | None = 20.0
+    root_fb_robot: str = "odometry"
+    root_fb_odometry: bool = True
+
+
 class G1MirrorManLatentPolicyCfg(G1MirrorManPolicyCfg):
     """Wireless / remote-latent split of full ``mirrorman`` (vision machine streams 1536-d visual latents +
     person displacement; G1 PC2 runs proprioception, heading, onboard ``G1ImuNetOdometry``, and frozen decoder)."""
@@ -84,6 +96,16 @@ class G1MirrorManNoImuFbLatentPolicyCfg(G1MirrorManNoImuFbPolicyCfg):
 
 class G1MirrorManNoContactFineLatentPolicyCfg(G1MirrorManNoContactFinePolicyCfg):
     """Wireless / remote-latent split of ``mirrorman_no_contact_fine``."""
+
+    policy_type: str = "MirrmLatentPolicy"
+    latent_host: str = "192.168.123.100"
+    latent_port: int = 29720
+    latent_connect_timeout_s: float = 60.0
+    latent_margin_s: float = 0.005
+
+
+class G1MirrorManMimicNowLatentPolicyCfg(G1MirrorManMimicNowPolicyCfg):
+    """Wireless / remote-latent split of ``mirrorman_mimicnow``."""
 
     policy_type: str = "MirrmLatentPolicy"
     latent_host: str = "192.168.123.100"

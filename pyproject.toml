@@ -34,3 +34,6 @@ exclude = ["__pycache__", ".venv", "build", "dist", "logs", "data", "train", "ro
 lint.select = ["E", "F", "I", "B", "UP"]
 lint.ignore = ["B008"]
 lint.fixable = ["ALL"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -10,11 +10,17 @@ interval to match the exact 20 ms anti-aliased specific force used during traini
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
 import threading
 import time
 
 import numpy as np
 import torch
+
+from robojudo.tools.trt_runtime import TRTRunner, build_or_load_trt_runner, file_sha16, should_use_trt, trt_device_tag
+
+logger = logging.getLogger(__name__)
 
 
 def quat_wxyz_to_mat(q: np.ndarray) -> np.ndarray:
@@ -42,20 +48,87 @@ CONTROL_DT = 0.02
 class G1ImuNetOdometry:
     """Thread-safe 50 Hz neural IMU-history trajectory estimator compatible with MujocoEnv, UnitreeEnv, and UnitreeCppEnv."""
 
-    def __init__(self, model_path: str, dt: float = CONTROL_DT):
-        self.model_path = str(model_path)
+    def __init__(self, model_path: str, dt: float = CONTROL_DT, device: str = "cpu", use_trt: bool | None = None):
         self.dt = float(dt)
         self.hz = 1.0 / self.dt
-        self.net = torch.jit.load(self.model_path, map_location="cpu").eval()
-        if hasattr(self.net, "default_q"):
-            self.default_q = self.net.default_q.detach().cpu().numpy().astype(np.float32).reshape(29)
-        else:
-            self.default_q = np.zeros(29, dtype=np.float32)
+        self._use_trt = should_use_trt(device) if use_trt is None else bool(use_trt)
+        self._models: dict[str, tuple[torch.jit.ScriptModule, np.ndarray, TRTRunner | None]] = {}
 
         self._lock = threading.Lock()
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
+
+        resolved = self.register_model(model_path)
+        self.model_path = resolved
+        self.net, self.default_q, self._trt_runner = self._models[resolved]
         self.reset()
+
+    def register_model(self, model_path: str) -> str:
+        """Load and optionally TensorRT-accelerate a ``*_traj.pt`` odometry model, caching it for instant switching."""
+        resolved = str(Path(model_path).resolve())
+        if resolved in self._models:
+            return resolved
+        net = torch.jit.load(resolved, map_location="cpu").eval()
+        if hasattr(net, "default_q"):
+            default_q = net.default_q.detach().cpu().numpy().astype(np.float32).reshape(29)
+        else:
+            default_q = np.zeros(29, dtype=np.float32)
+
+        trt_runner: TRTRunner | None = None
+        if self._use_trt:
+            stem = Path(resolved).stem
+            trt_runner = build_or_load_trt_runner(
+                cache_prefix=f"imunet_{stem}",
+                weights_sha=file_sha16(resolved),
+                export_onnx_fn=lambda onnx_p: torch.onnx.export(
+                    net,
+                    (torch.zeros(1, H_IMU, IMU_FEAT_DIM),),
+                    str(onnx_p),
+                    input_names=["hist"],
+                    output_names=["v_loc"],
+                    opset_version=17,
+                    dynamo=False,
+                ),
+                output_shapes={"v_loc": (1, 3)},
+                fp16=False,
+            )
+            if trt_runner is not None:
+                xh = np.zeros((1, H_IMU, IMU_FEAT_DIM), dtype=np.float32)
+                with torch.no_grad():
+                    ref = net(torch.from_numpy(xh)).numpy()
+                for _ in range(3):
+                    out = trt_runner.run({"hist": xh})["v_loc"]
+                err = float(np.abs(out - ref).max())
+                if not (np.all(np.isfinite(out)) and err < 5e-3):
+                    logger.warning(f"[ImuNetOdometry] {stem}: TensorRT parity err {err:.2e} too large; using CPU")
+                    trt_runner.close()
+                    trt_runner = None
+                else:
+                    logger.info(f"[ImuNetOdometry] {stem}: TensorRT GPU active ({trt_device_tag()}, max |dv| {err:.1e})")
+        if trt_runner is None:
+            with torch.no_grad():
+                net(torch.zeros(1, H_IMU, IMU_FEAT_DIM))
+        self._models[resolved] = (net, default_q, trt_runner)
+        return resolved
+
+    def switch_model(self, model_path: str) -> None:
+        """Atomically switch active ``*_traj.pt`` network and reset trajectory state without restarting polling."""
+        resolved = self.register_model(model_path)
+        net, default_q, trt_runner = self._models[resolved]
+        with self._lock:
+            self.model_path = resolved
+            self.net = net
+            self.default_q = default_q
+            self._trt_runner = trt_runner
+            self._hist = np.zeros((H_IMU, IMU_FEAT_DIM), dtype=np.float32)
+            self._pos = np.zeros(3, dtype=np.float32)
+            self._vel_w = np.zeros(3, dtype=np.float32)
+            self._a_prev = np.zeros(29, dtype=np.float32)
+            self._yaw0 = None
+            self._acc_sum = np.zeros(3, dtype=np.float64)
+            self._acc_n = 0
+            self._steps = 0
+            self._valid = False
 
     def reset(self) -> None:
         with self._lock:
@@ -143,8 +216,11 @@ class G1ImuNetOdometry:
             else:
                 self._hist[:-1] = self._hist[1:]
                 self._hist[-1] = u
-                with torch.no_grad():
-                    v_loc = self.net(torch.from_numpy(self._hist).unsqueeze(0)).squeeze(0).cpu().numpy().astype(np.float32)
+                if self._trt_runner is not None:
+                    v_loc = self._trt_runner.run({"hist": self._hist[None]})["v_loc"][0]
+                else:
+                    with torch.no_grad():
+                        v_loc = self.net(torch.from_numpy(self._hist).unsqueeze(0)).squeeze(0).cpu().numpy().astype(np.float32)
                 c, s = float(np.cos(yaw)), float(np.sin(yaw))
                 vx_w = c * float(v_loc[0]) - s * float(v_loc[1])
                 vy_w = s * float(v_loc[0]) + c * float(v_loc[1])

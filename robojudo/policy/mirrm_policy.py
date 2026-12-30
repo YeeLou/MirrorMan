@@ -49,6 +49,7 @@ from robojudo.policy import Policy, policy_registry
 from robojudo.policy.mirrm_root import ROOT, RootFeedback, RootFeedbackCfg, unpack_root
 from robojudo.policy.policy_cfgs import MirrmPolicyCfg
 from robojudo.tools.tool_cfgs import DoFConfig
+from robojudo.tools.trt_runtime import TRTRunner, build_or_load_trt_runner, file_sha16, should_use_trt, trt_device_tag
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +316,9 @@ class MirrmPolicy(Policy):
         cfg_policy_new.obs_dof = dof_cfg
         cfg_policy_new.action_dof = dof_cfg
         super().__init__(cfg_policy=cfg_policy_new, device=device)  # loads the TorchScript actor
+        if hasattr(self.model, "leg_fk") and str(self.device) != "cpu":
+            self.device = "cpu"
+            self.model.cpu()
 
         if meta.get("position_input", False):
             raise NotImplementedError("odometry versions (position input) are not supported by this policy yet")
@@ -342,6 +346,35 @@ class MirrmPolicy(Policy):
                 raise ValueError("root_fb_robot = odometry needs root_fb_odometry = True (a real odometry in base_pos)")
 
         c = self.cfg_policy
+        self._trt_runner: TRTRunner | None = None
+        if type(self) is MirrmPolicy and should_use_trt(self.device):
+            obs_dim = (
+                sum(self.term_dims) * self.hist_len
+                + self.feature_dim * len(self.offsets)
+                + (2 * self.yaw_fb_k if self.yaw_fb is not None else 0)
+                + (2 if self.root_fb is not None else 0)
+                + 2
+            )
+            self._trt_runner = build_or_load_trt_runner(
+                cache_prefix=f"mirrm_full_{c.policy_name}",
+                weights_sha=file_sha16(c.policy_file),
+                export_onnx_fn=lambda op: torch.onnx.export(
+                    self.model,
+                    (torch.zeros(1, obs_dim, device=self.device),),
+                    str(op),
+                    input_names=["obs"],
+                    output_names=["raw_action"],
+                    opset_version=17,
+                    dynamo=False,
+                ),
+                output_shapes={"raw_action": (1, self.num_actions)},
+                fp16=False,
+            )
+            if self._trt_runner is not None:
+                for _ in range(3):
+                    self._trt_runner.run({"obs": np.zeros((1, obs_dim), dtype=np.float32)})
+                logger.info(f"[MirrorMan] TensorRT GPU active for {c.policy_name} ({trt_device_tag()})")
+
         self.source = self._make_source()
         self.source.connect()
         self.started = False
@@ -537,8 +570,11 @@ class MirrmPolicy(Policy):
         if self.holding:  # zero raw action (default pose), the history keeps zero actions
             self.last_action = np.zeros(self.num_actions)
             return self.last_action * self.action_scales
-        with torch.no_grad():
-            a = self.model(torch.from_numpy(obs).unsqueeze(0).to(self.device)).cpu().numpy().squeeze(0)
+        if self._trt_runner is not None:
+            a = self._trt_runner.run({"obs": np.ascontiguousarray(obs, dtype=np.float32).reshape(1, -1)})["raw_action"].squeeze(0)
+        else:
+            with torch.no_grad():
+                a = self.model(torch.from_numpy(obs).unsqueeze(0).to(self.device)).cpu().numpy().squeeze(0)
         a = np.nan_to_num(a)
         if self.action_clip is not None:
             a = np.clip(a, -self.action_clip, self.action_clip)

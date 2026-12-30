@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import robojudo.environment
 import robojudo.policy
@@ -26,9 +27,21 @@ class PolicyManager:
         self.device = device
 
         self.policies: list[PolicyWrapper] = []
-        for cfg_policy in cfg_policies:
+        self._policy_imu_traj_paths: dict[int, str] = {}
+        imu_odom = getattr(self.env, "imu_net_odometry", None)
+        for idx, cfg_policy in enumerate(cfg_policies):
             policy_entry = PolicyWrapper(cfg_policy, self.env.dof_cfg, device)
             self.policies.append(policy_entry)
+            if imu_odom is not None and hasattr(imu_odom, "register_model"):
+                raw_pol = policy_entry.policy
+                meta = getattr(raw_pol, "meta", None)
+                rf_meta = meta.get("root_feedback") if isinstance(meta, dict) else None
+                if isinstance(rf_meta, dict) and getattr(cfg_policy, "root_fb_robot", "") == "odometry":
+                    pfile = getattr(cfg_policy, "policy_file", "")
+                    pdir = Path(pfile).parent if pfile else None
+                    tname = rf_meta.get("traj_net_file") or f"{getattr(cfg_policy, 'policy_name', '')}_traj.pt"
+                    if pdir is not None and tname and (pdir / tname).is_file():
+                        self._policy_imu_traj_paths[idx] = imu_odom.register_model(str(pdir / tname))
 
         self._current_policy_id: int = 0
         self.warmup_policy_indices = set()
@@ -59,6 +72,9 @@ class PolicyManager:
         self.warmup_policy_indices.discard(policy_id)
 
         self._current_policy_id = policy_id
+        imu_odom = getattr(self.env, "imu_net_odometry", None)
+        if imu_odom is not None and hasattr(imu_odom, "switch_model") and policy_id in self._policy_imu_traj_paths:
+            imu_odom.switch_model(self._policy_imu_traj_paths[policy_id])
         # refresh env
         self.env.reset()
         self.env.update_dof_cfg(override_cfg=self.policy.cfg_action_dof)

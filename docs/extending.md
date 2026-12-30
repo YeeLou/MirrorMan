@@ -45,7 +45,7 @@ To add a new exported MirrorMan policy checkpoint (e.g., `mirrorman_new_skill`):
    python scripts/run_pipeline.py -c mirrorman_new_skill
    ```
 
-To bind it to a Unitree remote button in the multi-policy switch flow, append one `PolicySwitchSlot` to `MAINLINE_SWITCH_SLOTS` in `robojudo/config/g1/tasks/switch_tasks.py`.
+To bind it to a Unitree remote button in the multi-policy switch flow, append one `PolicySwitchSlot` to `MAINLINE_SWITCH_SLOTS` in `robojudo/config/g1/tasks/switch_tasks.py`. New MirrorMan checkpoints (and any `*_traj.pt` IMU odometry network) automatically inherit onboard Jetson Orin TensorRT IEEE-FP32 GPU acceleration via `robojudo/tools/trt_runtime.py`.
 
 ---
 
@@ -80,7 +80,7 @@ To integrate an entirely different controller architecture (e.g., an ONNX locomo
            return np.zeros(self.num_dofs, dtype=np.float32)
    ```
 
-2. *(Optional)* Put G1-specific presets in `robojudo/config/g1/policy/g1_my_custom_policy_cfg.py` (auto-discovered).
+2. *(Optional)* Put G1-specific presets in `robojudo/config/g1/policy/g1_my_custom_policy_cfg.py` (auto-discovered), and wrap TorchScript/ONNX inference with `build_or_load_trt_runner(...)` from `robojudo/tools/trt_runtime.py` if you want zero-dependency TensorRT GPU acceleration on `G1 PC2` (Jetson Orin).
 
 ---
 

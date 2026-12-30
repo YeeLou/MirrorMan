@@ -24,6 +24,8 @@ PLAN = (
     ("amo", 0, 150),
     ("mirrorman_no_contact_fine", 3, 500),
     ("amo", 0, 150),
+    ("mirrorman_mimicnow", 4, 500),
+    ("amo", 0, 150),
 )  # (name, policy id, control steps)
 
 
@@ -36,12 +38,13 @@ def test_switch_flow_stays_up():
             "G1MirrorManPolicyCfg",
             "G1MirrorManNoImuFbPolicyCfg",
             "G1MirrorManNoContactFinePolicyCfg",
+            "G1MirrorManMimicNowPolicyCfg",
         ], names
 
     cfg = ConfigManager(config_name="mirrorman_switch").get_cfg()
     cfg.env.headless = True
     cfg.ctrl = []
-    for i in (1, 2, 3):
+    for i in (1, 2, 3, 4):
         cfg.policies[i].visual_source = "replay"  # features of the recorded clip instead of the vision stream
     pipeline = getattr(robojudo.pipeline, cfg.pipeline_type)(cfg=cfg)
     pm, env = pipeline.policy_manager, pipeline.env
